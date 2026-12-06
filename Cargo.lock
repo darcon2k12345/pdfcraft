@@ -4939,7 +4939,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-a11y"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "patronuspdf-content",
  "patronuspdf-cos",
@@ -4950,7 +4950,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-annot"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "hayro-syntax",
  "patronuspdf-cos",
@@ -4963,7 +4963,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-audit"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "patronuspdf-content",
  "patronuspdf-cos",
@@ -4974,7 +4974,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-automation"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "base64 0.23.1",
  "craft-cms 0.1.0 (git+https://github.com/storytold/craft-libs?rev=e2dc681a3)",
@@ -5002,7 +5002,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-cli"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "base64 0.23.1",
  "craft-image-codecs",
@@ -5020,11 +5020,11 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-compare"
-version = "0.21.2"
+version = "0.21.3"
 
 [[package]]
 name = "patronuspdf-content"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "craft-pdf",
  "hayro-syntax",
@@ -5032,7 +5032,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-cos"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "craft-pdf",
  "hayro-syntax",
@@ -5046,7 +5046,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-create"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "craft-image-codecs",
  "craft-jpeg 0.1.0 (git+https://github.com/storytold/craft-libs?rev=e2dc681a3)",
@@ -5066,7 +5066,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-crypt"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "craft-pdf",
  "proptest",
@@ -5074,7 +5074,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-edit"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "hayro-syntax",
  "icu_segmenter",
@@ -5093,7 +5093,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-engine"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "chrono",
  "craft-cms 0.1.0 (git+https://github.com/storytold/craft-libs?rev=e2dc681a3)",
@@ -5139,7 +5139,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-export"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "craft-docx",
  "craft-html 0.1.0 (git+https://github.com/storytold/craft-libs?rev=1546550b0d4b79b8156a1fefaac8b3b317a4aee0)",
@@ -5156,7 +5156,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-filters"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "craft-pdf",
  "proptest",
@@ -5165,7 +5165,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-fonts"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "craft-pdf",
  "harfrust",
@@ -5176,7 +5176,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-forms"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "hayro-syntax",
  "patronuspdf-content",
@@ -5189,11 +5189,11 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-geom"
-version = "0.21.2"
+version = "0.21.3"
 
 [[package]]
 name = "patronuspdf-js"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "boa_engine",
  "chrono",
@@ -5201,7 +5201,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-measure"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "patronuspdf-annot",
  "patronuspdf-content",
@@ -5214,14 +5214,14 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-model"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "patronuspdf-cos",
 ]
 
 [[package]]
 name = "patronuspdf-ocr"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "craft-image-codecs",
  "ocrs",
@@ -5236,7 +5236,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-ocr-worker"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "js-sys",
  "patronuspdf-ocr",
@@ -5246,7 +5246,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-optimize"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "craft-image-codecs",
  "craft-jpeg 0.1.0 (git+https://github.com/storytold/craft-libs?rev=e2dc681a3)",
@@ -5264,11 +5264,11 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-oracle"
-version = "0.21.2"
+version = "0.21.3"
 
 [[package]]
 name = "patronuspdf-organize"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "hayro-syntax",
  "patronuspdf-content",
@@ -5279,7 +5279,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-platform"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "async-channel",
  "futures-lite",
@@ -5290,7 +5290,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-prc-render"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "craft-prc",
  "flate2",
@@ -5299,7 +5299,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-preflight"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "craft-cms 0.1.0 (git+https://github.com/storytold/craft-libs?rev=8503f24cb845268f47f97e829491114fe9ad1bfa)",
  "craft-xml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=1546550b0d4b79b8156a1fefaac8b3b317a4aee0)",
@@ -5311,7 +5311,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-print"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "craft-cms 0.1.0 (git+https://github.com/storytold/craft-libs?rev=e2dc681a3)",
  "craft-print",
@@ -5327,7 +5327,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-redact"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "aho-corasick",
  "craft-xml 0.1.0 (git+https://github.com/storytold/craft-libs?rev=1546550b0d4b79b8156a1fefaac8b3b317a4aee0)",
@@ -5351,7 +5351,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-render"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "bytemuck",
  "craft-pdf",
@@ -5376,7 +5376,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-sign"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "aes",
  "aws-lc-rs",
@@ -5416,11 +5416,11 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-testkit"
-version = "0.21.2"
+version = "0.21.3"
 
 [[package]]
 name = "patronuspdf-ui-egui"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "arboard",
  "base64 0.23.1",
@@ -5480,7 +5480,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-web"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "craft-web-api",
  "craft-web-host",
@@ -5495,7 +5495,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-xfa"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "base64 0.23.1",
  "craft-image-codecs",
@@ -5509,7 +5509,7 @@ dependencies = [
 
 [[package]]
 name = "patronuspdf-xfdf"
-version = "0.21.2"
+version = "0.21.3"
 dependencies = [
  "base64 0.23.1",
  "craft-csv",
