@@ -138,14 +138,22 @@ impl PatronusPdfApp {
         }
     }
 
-    /// Open a web link in the system browser (a new `noopener` tab on the web). Only for
-    /// Patronus PDF's own links; an address that came from a document goes through
-    /// [`Self::request_document_url`].
+    /// Install a native handler for `mailto:` links so the desktop app launches the user's
+    /// default email client instead of routing through a web browser.
+    pub fn set_mailto_opener(&mut self, opener: impl Fn(&str) -> bool + 'static) {
+        self.mailto_opener = Some(Box::new(opener));
+    }
+
+    /// Open a web or mailto link in the system's default application (a new `noopener` tab on
+    /// the web for non-mailto links). Only for Patronus PDF's own links; an address that came
+    /// from a document goes through [`Self::request_document_url`].
     pub fn open_url(&mut self, url: &str) {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if let Some(ctx) = &self.ctx {
-                ctx.open_url(egui::OpenUrl::new_tab(url));
+            let opened = url.starts_with("mailto:") && self.mailto_opener.as_ref().is_some_and(|open| open(url));
+            if !opened && let Some(ctx) = &self.ctx {
+                let open_url = if url.starts_with("mailto:") { egui::OpenUrl::same_tab(url) } else { egui::OpenUrl::new_tab(url) };
+                ctx.open_url(open_url);
             }
         }
         // eframe's web runner opens new tabs with `window.open(url, "_blank")` and no features,
@@ -153,9 +161,13 @@ impl PatronusPdfApp {
         #[cfg(target_arch = "wasm32")]
         {
             if let Some(window) = web_sys::window() {
-                // With `noopener` the browser answers `null` instead of the new window, and a
-                // blocked pop-up is `null` or an error: there is nothing to keep or retry.
-                let _ = window.open_with_url_and_target_and_features(url, "_blank", "noopener,noreferrer");
+                if url.starts_with("mailto:") {
+                    let _ = window.location().set_href(url);
+                } else {
+                    // With `noopener` the browser answers `null` instead of the new window, and a
+                    // blocked pop-up is `null` or an error: there is nothing to keep or retry.
+                    let _ = window.open_with_url_and_target_and_features(url, "_blank", "noopener,noreferrer");
+                }
             }
         }
         self.last_opened_url = Some(url.to_string());

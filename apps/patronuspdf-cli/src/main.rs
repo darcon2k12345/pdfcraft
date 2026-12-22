@@ -94,7 +94,7 @@ patronuspdf-cli run    --script steps.json [--root DIR] [--report]
     "\
 patronuspdf-cli ui     --control FILE <method> [key=value …] [--out shot.png]
                                                            drive a running app started with --control FILE
-help and feedback: https://github.com/darcon2k12345/pdfcraft/discussions"
+support: support@patronusuk.com"
 );
 
 fn main() -> ExitCode {
@@ -197,8 +197,6 @@ fn stdout_line(line: std::fmt::Arguments<'_>) -> Result<(), CliError> {
 
 fn version() -> Result<(), CliError> {
     stdout_line(format_args!("patronuspdf-cli {}", patronuspdf_engine::build_info::version()))?;
-    stdout_line(format_args!("Community: {}  (help and feedback)", patronuspdf_engine::links::DISCORD))?;
-    stdout_line(format_args!("Releases: {}", patronuspdf_engine::links::APP_PAGE))?;
-    stdout_line(format_args!("Source:  {}", patronuspdf_engine::links::GITHUB))?;
+    stdout_line(format_args!("Support: {}", patronuspdf_engine::links::SUPPORT_EMAIL))?;
     Ok(())
 }

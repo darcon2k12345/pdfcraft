@@ -136,7 +136,7 @@ impl McpServer {
                 Ok(json!({
                     "protocolVersion": version,
                     "capabilities": { "tools": { "listChanged": false }, "resources": { "listChanged": false, "subscribe": false } },
-                    "serverInfo": { "name": "patronuspdf", "title": "Patronus PDF", "version": env!("CARGO_PKG_VERSION"), "websiteUrl": patronuspdf_engine::links::APP_PAGE },
+                    "serverInfo": { "name": "patronuspdf", "title": "Patronus PDF", "version": env!("CARGO_PKG_VERSION") },
                     "instructions": if self.compact { format!("{INSTRUCTIONS}{COMPACT_INSTRUCTIONS}") } else { INSTRUCTIONS.to_string() },
                 }))
             }

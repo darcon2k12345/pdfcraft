@@ -866,8 +866,10 @@ pub struct PatronusPdfApp {
     pub text_style: patronuspdf_engine::AddedText,
     /// The Replace Pages dialog's state.
     pub replace_draft: Option<files::ReplaceDraft>,
-    /// The last web link the app asked the system to open (tests and automation).
+    /// The last web or mailto link the app asked the system to open (tests and automation).
     pub last_opened_url: Option<String>,
+    /// Desktop hook to open `mailto:` URLs with the OS email client rather than a web browser.
+    pub(crate) mailto_opener: Option<MailtoOpener>,
     /// The home screen's community card was closed; it comes back next launch (not remembered).
     pub community_card_closed: bool,
     /// A document asked to open this address; the user hasn't answered yet (#90, #91).
@@ -881,3 +883,5 @@ pub struct PatronusPdfApp {
     /// An absolute GoToR target waiting for approval, before any target-file I/O (#1364).
     pub pending_remote_link: Option<PendingRemoteLink>,
 }
+
+pub(crate) type MailtoOpener = Box<dyn Fn(&str) -> bool>;
