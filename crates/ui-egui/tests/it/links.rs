@@ -1,5 +1,7 @@
-//! Community links: the Community button is one click away everywhere; Help menu, About dialog and
-//! home screen open the Patronus PDF and Patronus pages on GitHub.
+//! Support link: the Request Support button is one click away everywhere; Help menu, About dialog
+//! and home screen open the user's email app addressed to Patronus Support.
+
+use std::sync::{Arc, Mutex};
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -18,39 +20,49 @@ fn harness(setup: impl FnOnce(&mut PatronusPdfApp) + 'static) -> Harness<'static
 }
 
 #[test]
-fn community_button_in_the_top_bar_opens_the_discussions() {
-    let mut h = harness(|_| {});
-    h.get_by_label("Community").click();
+fn request_support_button_in_the_top_bar_opens_support_email() {
+    let pdf = b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF";
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let opened_hook = opened.clone();
+    let mut h = harness(move |app| {
+        app.open_bytes("one.pdf", None, pdf.to_vec()).unwrap();
+        app.set_mailto_opener(move |url| {
+            opened_hook.lock().unwrap().push(url.to_string());
+            true
+        });
+    });
+    h.get_by_label("Request Support").click();
     h.run_steps(2);
-    assert_eq!(h.state().last_opened_url.as_deref(), Some(links::DISCORD));
-    assert_eq!(links::DISCORD, "https://github.com/darcon2k12345/pdfcraft/discussions");
+    assert_eq!(h.state().last_opened_url.as_deref(), Some(links::SUPPORT));
+    assert_eq!(links::SUPPORT, "mailto:support@patronusuk.com");
+    assert_eq!(opened.lock().unwrap().as_slice(), [links::SUPPORT]);
 }
 
 #[test]
 fn home_screen_links() {
-    for (label, url) in [
-        ("Join the discussion", links::DISCORD),
-        ("Patronus PDF releases", "https://github.com/darcon2k12345/pdfcraft/releases"),
-        ("Patronus PDF on GitHub", "https://github.com/darcon2k12345/pdfcraft"),
-        ("Patronus on GitHub", "https://github.com/darcon2k12345"),
-    ] {
-        let mut h = harness(|_| {});
-        h.get_by_label("Join the Patronus community");
-        h.get_by_label(label).click();
-        h.run_steps(2);
-        assert_eq!(h.state().last_opened_url.as_deref(), Some(url), "{label}");
-    }
+    let mut h = harness(|_| {});
+    h.get_by_label("Patronus Support");
+    assert!(h.query_by_label("Join the discussion").is_none());
+    assert!(h.query_by_label("Patronus PDF on GitHub").is_none());
+    assert!(h.query_by_label("Patronus on GitHub").is_none());
+    // Home card plus top bar both offer Request Support; click the home card pill.
+    let buttons: Vec<_> = h.query_all_by_label("Request Support").collect();
+    assert_eq!(buttons.len(), 2, "top bar and home card each show Request Support");
+    buttons[1].click();
+    h.run_steps(2);
+    assert_eq!(h.state().last_opened_url.as_deref(), Some(links::SUPPORT));
 }
 
 #[test]
 fn home_community_card_closes_for_this_run() {
     let mut h = harness(|_| {});
-    h.get_by_label("Join the Patronus community");
+    h.get_by_label("Patronus Support");
     h.get_by_label("Close").click();
     h.run_steps(2);
     assert!(h.state().community_card_closed);
-    assert!(h.query_by_label("Join the Patronus community").is_none());
-    assert!(h.query_by_label("Join the discussion").is_none());
+    assert!(h.query_by_label("Patronus Support").is_none());
+    // Only the top-bar Request Support button remains after closing the home card.
+    assert_eq!(h.query_all_by_label("Request Support").count(), 1);
     // Not remembered: a fresh app shows the card again.
     assert!(!PatronusPdfApp::new().community_card_closed);
 }
@@ -64,18 +76,25 @@ fn about_dialog_shows_the_brand_and_links() {
         app.dialog = Some(Dialog::About);
     });
     assert!(h.query_all_by_label("Patronus").count() >= 1, "the wordmark");
-    h.get_by_label("Join the discussion").click();
+    assert!(h.query_by_label("Patronus PDF on GitHub").is_none());
+    let buttons: Vec<_> = h.query_all_by_label("Request Support").collect();
+    assert_eq!(buttons.len(), 2, "top bar and About dialog each show Request Support");
+    buttons[1].click();
     h.run_steps(2);
-    assert_eq!(h.state().last_opened_url.as_deref(), Some(links::DISCORD));
+    assert_eq!(h.state().last_opened_url.as_deref(), Some(links::SUPPORT));
 }
 
 #[test]
 fn help_commands_open_each_link() {
+    assert_eq!(links::LINKS.len(), 1);
     for l in links::LINKS {
         let mut h = harness(|_| {});
         assert!(h.state_mut().execute(l.command), "{}", l.command);
         assert_eq!(h.state().last_opened_url.as_deref(), Some(l.url));
         assert_eq!(patronuspdf_engine::commands::command(l.command).unwrap().menu, Some("Help"));
+    }
+    for removed in ["help.discord", "help.app_page", "help.github", "help.website"] {
+        assert!(patronuspdf_engine::commands::command(removed).is_none(), "{removed} should be removed");
     }
 }
 

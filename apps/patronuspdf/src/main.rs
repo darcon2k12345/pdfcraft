@@ -451,6 +451,32 @@ fn set_taskbar_icon(window: &winit::window::Window) {
     }
 }
 
+/// Launch a `mailto:` URL using the OS's default email client.
+///
+/// eframe's `open_url` delegates to `webbrowser`, which on Windows queries the `http` handler
+/// instead of `mailto` and opens a web browser rather than the mail client.
+fn open_mailto_url(url: &str) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).creation_flags(CREATE_NO_WINDOW).spawn().is_ok()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg(url).spawn().is_ok()
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open").arg(url).spawn().is_ok()
+    }
+    #[cfg(not(any(target_os = "windows", unix)))]
+    {
+        let _ = url;
+        false
+    }
+}
+
 /// Build the [`eframe::AppCreator`] closure that initializes [`PatronusPdfApp`] once the window and renderer are ready.
 fn app_creator<'a>(
     launch: Launch,
@@ -462,6 +488,7 @@ fn app_creator<'a>(
     Box::new(move |cc| {
         started.set(true);
         let mut app = PatronusPdfApp::new();
+        app.set_mailto_opener(open_mailto_url);
         // First start (or settings from before Units existed): the region's unit.
         app.units = patronuspdf_ui_egui::units::Unit::system();
         #[cfg(target_os = "linux")]

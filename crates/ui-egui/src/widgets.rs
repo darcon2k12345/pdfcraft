@@ -704,15 +704,15 @@ pub fn patronus_mark(ui: &mut egui::Ui, size: f32) -> Response {
     response
 }
 
-/// Buttons for every community link (`patronuspdf_engine::links`), the community first and prominent.
+/// Buttons for Patronus support (`patronuspdf_engine::links`).
 /// Returns the registry command of the one clicked.
 pub fn community_links(ui: &mut egui::Ui) -> Option<&'static str> {
     let mut clicked = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         for (i, l) in patronuspdf_engine::links::LINKS.iter().enumerate() {
-            let resp = if i == 0 { icon_pill(ui, l.icon, tl!("Join the discussion"), true) } else { icon_pill(ui, l.icon, tl!(l.label), false) };
-            if resp.on_hover_text(l.url).clicked() {
+            let resp = icon_pill(ui, l.icon, tl!(l.label), i == 0);
+            if resp.on_hover_text(patronuspdf_engine::links::SUPPORT_EMAIL).clicked() {
                 clicked = Some(l.command);
             }
         }

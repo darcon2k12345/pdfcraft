@@ -9,9 +9,6 @@ use craft_update::{CheckResultDialog, CheckResultResponse};
 
 use crate::PatronusPdfApp;
 
-/// Where every Patronus PDF release is listed.
-pub const RELEASES_PAGE: &str = "https://github.com/storytold/pdfcraft/releases";
-
 /// Stands in for the network in tests.
 #[cfg(not(target_arch = "wasm32"))]
 pub type UpdateSource = CheckSource;
@@ -131,7 +128,7 @@ impl PatronusPdfApp {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            self.open_url(RELEASES_PAGE);
+            self.open_url(patronuspdf_engine::links::SUPPORT);
         }
     }
 

@@ -1,20 +1,13 @@
-//! Where Patronus PDF and the Patronus community live on the web. One table, so the Help menu, the
-//! About dialog, the home screen, the CLI and the README agree.
+//! Where Patronus support lives. One table, so the Help menu, the About dialog, the home screen,
+//! and the CLI agree.
 
 use icu_properties::props::Script;
 use std::path::{Path, PathBuf};
 
-/// The app's slug, which is also the name of its GitHub repository.
-pub const APP: &str = "pdfcraft";
-
-/// Where the community talks: the repository's GitHub Discussions. (The constant and its
-/// `help.discord` command keep the names they have always had, so automation stays compatible.)
-pub const DISCORD: &str = "https://github.com/darcon2k12345/pdfcraft/discussions";
-/// Patronus on GitHub.
-pub const WEBSITE: &str = "https://github.com/darcon2k12345";
-/// Where Patronus PDF's installers are published.
-pub const APP_PAGE: &str = "https://github.com/darcon2k12345/pdfcraft/releases";
-pub const GITHUB: &str = "https://github.com/darcon2k12345/pdfcraft";
+/// Patronus support email address.
+pub const SUPPORT_EMAIL: &str = "support@patronusuk.com";
+/// Mailto URI opened by Request Support.
+pub const SUPPORT: &str = "mailto:support@patronusuk.com";
 
 /// A link and the registry command that opens it.
 #[derive(Clone, Copy, Debug)]
@@ -26,13 +19,8 @@ pub struct Link {
     pub icon: &'static str,
 }
 
-/// In the order they are shown. The community comes first: it is where people get help fastest.
-pub const LINKS: &[Link] = &[
-    Link { command: "help.discord", label: "Community Discussions", url: DISCORD, icon: "messages-square" },
-    Link { command: "help.app_page", label: "Patronus PDF releases", url: APP_PAGE, icon: "globe" },
-    Link { command: "help.github", label: "Patronus PDF on GitHub", url: GITHUB, icon: "code-xml" },
-    Link { command: "help.website", label: "Patronus on GitHub", url: WEBSITE, icon: "external-link" },
-];
+/// The support link shown in the Help menu, About dialog, and home screen.
+pub const LINKS: &[Link] = &[Link { command: "help.request_support", label: "Request Support", url: SUPPORT, icon: "send" }];
 
 pub fn for_command(id: &str) -> Option<&'static Link> {
     LINKS.iter().find(|l| l.command == id)

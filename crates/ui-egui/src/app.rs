@@ -327,6 +327,7 @@ impl PatronusPdfApp {
             bookmark_rename: None,
             bookmark_clipboard: None,
             last_opened_url: None,
+            mailto_opener: None,
             community_card_closed: false,
             pending_link: None,
             pending_full_screen: None,
