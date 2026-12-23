@@ -465,7 +465,7 @@ sha256 = "76d62eb7796ce6c7e303c437464923de2d1ae19a5c8d010f8b36dfc1d6180890"
 path = "assets/icons/freehand-highlighter.svg"
 title = "Freehand highlighter"
 author = "Combiler01"
-source = "https://github.com/Combiler01/patronuspdf/blob/e41d774aaad35956985cd084b781a4c4b9e41587/assets/icons/freehand-highlighter.svg"
+source = "https://github.com/Combiler01/pdfcraft/blob/e41d774aaad35956985cd084b781a4c4b9e41587/assets/icons/freehand-highlighter.svg"
 licence = "CC0-1.0"
 licence_file = "assets/icons/LICENSE-freehand-highlighter.txt"
 kind = "icon"
@@ -911,7 +911,7 @@ source = "https://pdfium.googlesource.com/pdfium (via hayro-interpret 0.7.0 asse
 licence = "BSD-3-Clause"
 kind = "font"
 usage = "Renders non-embedded standard-14 fonts (shared hayro-interpret, pinned by Cargo.lock)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "845c752392b6c914fb989c75a08b7792b88f542d2499042ef2889f8c814a16ed"
 
 [[bundled]]
 crate = "hayro-interpret"
@@ -923,7 +923,7 @@ source = "https://pdfium.googlesource.com/pdfium (via hayro-interpret 0.7.0 asse
 licence = "BSD-3-Clause"
 kind = "font"
 usage = "Renders non-embedded standard-14 fonts (shared hayro-interpret, pinned by Cargo.lock)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "b6c8fe53f134b8b6d4578cd2d544df4cee9624c4efa8d51a560fb40ea296101b"
 
 [[bundled]]
 crate = "hayro-interpret"
@@ -935,7 +935,7 @@ source = "https://pdfium.googlesource.com/pdfium (via hayro-interpret 0.7.0 asse
 licence = "BSD-3-Clause"
 kind = "font"
 usage = "Renders non-embedded standard-14 fonts (shared hayro-interpret, pinned by Cargo.lock)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "f1b7159702973f54fc86254ea38bcf3712b2a736eb3a0995751e9f4bb45ad603"
 
 [[bundled]]
 crate = "hayro-interpret"
@@ -947,7 +947,7 @@ source = "https://pdfium.googlesource.com/pdfium (via hayro-interpret 0.7.0 asse
 licence = "BSD-3-Clause"
 kind = "font"
 usage = "Renders non-embedded standard-14 fonts (shared hayro-interpret, pinned by Cargo.lock)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "8a000945843bd31add06aee63bf9fd41b7578b4f3242a4b7cd46349ad9d24d4d"
 
 [[bundled]]
 crate = "hayro-interpret"
@@ -959,7 +959,7 @@ source = "https://pdfium.googlesource.com/pdfium (via hayro-interpret 0.7.0 asse
 licence = "BSD-3-Clause"
 kind = "font"
 usage = "Renders non-embedded standard-14 fonts (shared hayro-interpret, pinned by Cargo.lock)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "5007faf8320fa1fcc08b8894b356ad976f60b992ba29ee5272578bbdebaf3876"
 
 [[bundled]]
 crate = "hayro-interpret"
@@ -971,7 +971,7 @@ source = "https://pdfium.googlesource.com/pdfium (via hayro-interpret 0.7.0 asse
 licence = "BSD-3-Clause"
 kind = "font"
 usage = "Renders non-embedded standard-14 fonts (shared hayro-interpret, pinned by Cargo.lock)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "a02339e95d20db14cbdfc1c6baf359cd36a091d5434925c3a4040f60e1a1af9e"
 
 [[bundled]]
 crate = "hayro-interpret"
@@ -983,7 +983,7 @@ source = "https://pdfium.googlesource.com/pdfium (via hayro-interpret 0.7.0 asse
 licence = "BSD-3-Clause"
 kind = "font"
 usage = "Renders non-embedded standard-14 fonts (shared hayro-interpret, pinned by Cargo.lock)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "7bdfa36de1d5757dcfaf8b8a4be95c6e41c40fa70dbed9d78bf979a7b9959054"
 
 [[bundled]]
 crate = "hayro-interpret"
@@ -995,7 +995,7 @@ source = "https://pdfium.googlesource.com/pdfium (via hayro-interpret 0.7.0 asse
 licence = "BSD-3-Clause"
 kind = "font"
 usage = "Renders non-embedded standard-14 fonts (shared hayro-interpret, pinned by Cargo.lock)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "555ce45924338e2e4b32821910221ce85da691fd59a9723c4c971a7c5627fc8b"
 
 [[bundled]]
 crate = "hayro-interpret"
@@ -1007,7 +1007,7 @@ source = "https://pdfium.googlesource.com/pdfium (via hayro-interpret 0.7.0 asse
 licence = "BSD-3-Clause"
 kind = "font"
 usage = "Renders non-embedded standard-14 fonts (shared hayro-interpret, pinned by Cargo.lock)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "7751cbefeda351708dae8c4a88db043411bc39ab2ae2097685da845d4d16f307"
 
 [[bundled]]
 crate = "hayro-interpret"
@@ -1019,7 +1019,7 @@ source = "https://pdfium.googlesource.com/pdfium (via hayro-interpret 0.7.0 asse
 licence = "BSD-3-Clause"
 kind = "font"
 usage = "Renders non-embedded standard-14 fonts (shared hayro-interpret, pinned by Cargo.lock)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "4f57d2b9d884af8f907bf22df6019b52d86cbf6214fdbd02b1ae05472a543f35"
 
 [[bundled]]
 crate = "hayro-interpret"
@@ -1031,7 +1031,7 @@ source = "https://pdfium.googlesource.com/pdfium (via hayro-interpret 0.7.0 asse
 licence = "BSD-3-Clause"
 kind = "font"
 usage = "Renders non-embedded standard-14 fonts (shared hayro-interpret, pinned by Cargo.lock)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "0bdf4b04e964139818d51eda03d566ba999fc3ba2421b1c6c51f9dc969022e80"
 
 [[bundled]]
 crate = "hayro-interpret"
@@ -1043,7 +1043,7 @@ source = "https://pdfium.googlesource.com/pdfium (via hayro-interpret 0.7.0 asse
 licence = "BSD-3-Clause"
 kind = "font"
 usage = "Renders non-embedded standard-14 fonts (shared hayro-interpret, pinned by Cargo.lock)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "a406cac82583bf98175cb62c87ed5e95c45fbb34eece63a10b0a13e793cb2e10"
 
 [[bundled]]
 crate = "hayro-interpret"
@@ -1055,7 +1055,7 @@ source = "https://pdfium.googlesource.com/pdfium (via hayro-interpret 0.7.0 asse
 licence = "BSD-3-Clause"
 kind = "font"
 usage = "Renders non-embedded standard-14 fonts (shared hayro-interpret, pinned by Cargo.lock)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "610ae0687198045c4db5d1a6650fd5e92536631706382eb8b72e38df578d0ae9"
 
 [[bundled]]
 crate = "hayro-interpret"
@@ -1067,7 +1067,7 @@ source = "https://pdfium.googlesource.com/pdfium (via hayro-interpret 0.7.0 asse
 licence = "BSD-3-Clause"
 kind = "font"
 usage = "Renders non-embedded standard-14 fonts (shared hayro-interpret, pinned by Cargo.lock)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "47967d055530e7357088a08403115425643ec2cdfd6201ba8af0fbd7116c1539"
 
 [[bundled]]
 crate = "hayro-interpret"
@@ -1079,7 +1079,7 @@ source = "https://github.com/saucecontrol/Compact-ICC-Profiles"
 licence = "CC0-1.0"
 kind = "data"
 usage = "Default CMYK colour conversion (shared hayro-interpret, pinned by Cargo.lock)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "73e1ba37d2bad5bab2a964f40a9eed96209666efc067c3322626214bbef234a0"
 
 [[bundled]]
 crate = "craft-prc"
@@ -1091,7 +1091,7 @@ source = "Rows taken from prc-rs src/double.rs at commit 287b671bb5b31b05efb5ec1
 licence = "MIT"
 kind = "data"
 usage = "Decodes every PRC Double (coordinates, transforms, colours) in 3D annotations' PRC streams. Non-visual data."
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "8e705c5cde6a3ef778e8aca69759e38845b228b3f7f12949e587b19855d2114c"
 
 [[bundled]]
 crate = "epaint_default_fonts"
@@ -1103,7 +1103,7 @@ source = "https://design.ubuntu.com/font"
 licence = "Ubuntu-font-1.0"
 kind = "font"
 usage = "egui fallback fonts (eframe feature default_fonts)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "80307b8da7649aa4ee4d484b232140e3ce1ec0ca093073d3c53c8f5a5ced7a70"
 
 [[bundled]]
 crate = "epaint_default_fonts"
@@ -1115,7 +1115,7 @@ source = "https://github.com/source-foundry/Hack"
 licence = "MIT AND Bitstream-Vera"
 kind = "font"
 usage = "egui fallback fonts (eframe feature default_fonts)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "15f55cc0c85a2988d2b4b3a8cdb5d77fdfbaf319e1bb5309d725db9818fb7125"
 
 [[bundled]]
 crate = "epaint_default_fonts"
@@ -1127,7 +1127,7 @@ source = "https://github.com/googlefonts/noto-emoji"
 licence = "OFL-1.1"
 kind = "font"
 usage = "egui monochrome fallback font (egui feature monochrome_emoji_fonts)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "415dc6290378574135b64c808dc640c1df7531973290c4970c51fdeb849cb0c5"
 
 [[bundled]]
 crate = "epaint_default_fonts"
@@ -1139,7 +1139,7 @@ source = "https://github.com/jslegers/emoji-icon-font"
 licence = "MIT"
 kind = "font"
 usage = "egui monochrome fallback font (egui feature monochrome_emoji_fonts)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "f426bec371f484646d002717e2c555a95cd5145e635d83a48bbef83f3abf18ca"
 
 [[bundled]]
 crate = "epaint_default_fonts"
@@ -1151,7 +1151,7 @@ source = "https://github.com/jslegers/emoji-icon-font"
 licence = "MIT"
 kind = "font"
 usage = "Small special-icon subset embedded by egui default_fonts; retained in FontDefinitions::default(). Provenance: https://github.com/storytold/egui/blob/725a39fca940f77149ffbb9c58eef405a16997bc/crates/epaint_default_fonts/fonts/egui-icons.txt; complete MIT copyright and permission text in NOTICE."
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "122806555c73df7cef55aa1d945289ae27fbc4dbbd31abbb4204ee0cda829cc8"
 
 [[bundled]]
 crate = "hayro-cmap"
@@ -1164,7 +1164,7 @@ licence = "BSD-3-Clause"
 kind = "data"
 adobe_data = true
 usage = "Character-code mapping tables required to read CJK PDFs. Non-visual data, allowed by AGENTS.md §1.1"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "ddf37af521d904d5646c2fc37b2b7e912dc1b56f0d210190b61f598154758e46"
 
 [[bundled]]
 crate = "hayro-interpret"
@@ -1177,7 +1177,7 @@ licence = "MIT OR Apache-2.0"
 kind = "data"
 adobe_data = true
 usage = "Glyph widths and encodings for non-embedded standard fonts. Non-visual data, allowed by AGENTS.md §1.1"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "2ec9e608573eda459de1e1d9bda3bb494315e36bee885acc88912a11fe0caa41"
 
 [[bundled]]
 crate = "icu_segmenter_data"
@@ -1189,7 +1189,7 @@ source = "https://github.com/unicode-org/icu4x (via icu_segmenter_data)"
 licence = "Unicode-3.0"
 kind = "data"
 usage = "Word boundaries for wrapping Thai text in Edit text and Add text (crates/edit/src/linebreak.rs). Non-visual data; the line segmenter loads only these dictionaries, not the Chinese and Japanese one"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "cad3821ca44fdb88ed856ff3336444aa200afe7b9d19e34ac28ae6a4459d4c6d"
 
 [[fetched]]
 file = "PlayfairDisplay[wght].ttf"
@@ -1199,10 +1199,10 @@ author = "The Playfair Display Project Authors (Claus Eggers Sørensen)"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/playfairdisplay"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/playfairdisplay/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "566be814f8e96e93dfa16101331557eb6b5467e9e03f627c0910fe93ca12300e"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "c40f2293766a503bc70cce9e512ef844a4ccb7cbcde792fe2ea31d191917d8d6"
 
 [[fetched]]
 file = "PlayfairDisplay-Italic[wght].ttf"
@@ -1212,10 +1212,10 @@ author = "The Playfair Display Project Authors (Claus Eggers Sørensen)"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/playfairdisplay"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/playfairdisplay/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "566be814f8e96e93dfa16101331557eb6b5467e9e03f627c0910fe93ca12300e"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "a5e26dc5e2e77fb2803a0bf02fd4f81ee136ec8dea863ccdb0c59a263b21378b"
 
 [[fetched]]
 file = "EBGaramond[wght].ttf"
@@ -1225,10 +1225,10 @@ author = "The EB Garamond Project Authors (Georg Duffner, Octavio Pardo)"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/ebgaramond"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/ebgaramond/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "0985066662eb755ed3683ae5482a81a9195b49ce3f7e165cc2388b3dbece7dd7"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "ef9512f92f6d579e5dc75af59a5a4b1b8b47d2eda89e00b954d44520e5369027"
 
 [[fetched]]
 file = "EBGaramond-Italic[wght].ttf"
@@ -1238,10 +1238,10 @@ author = "The EB Garamond Project Authors (Georg Duffner, Octavio Pardo)"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/ebgaramond"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/ebgaramond/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "0985066662eb755ed3683ae5482a81a9195b49ce3f7e165cc2388b3dbece7dd7"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "bba2c4499c93c9612b90b9825d32b07da52fce2fe57562a1eb6b833553f93c4e"
 
 [[fetched]]
 file = "GreatVibes-Regular.ttf"
@@ -1251,10 +1251,10 @@ author = "The Great Vibes Pro Project Authors (TypeSETit)"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/greatvibes"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/greatvibes/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "61093a21f5e63dedf54222b3c09997e54c0fe43e3851d21386e02ddcbc246d49"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "8d509802186f1b51572531ecf313e8098f9a5bfdfaca93f0c9b34467f9982d15"
 
 [[fetched]]
 file = "STIXTwoMath-Regular.ttf"
@@ -1264,10 +1264,10 @@ author = "The STIX Fonts Project Authors"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/stixtwomath"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/stixtwomath/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "0c8825913b60d858aacdb33c4ca6660a7d64b0d6464702efbb19313f5765861a"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "562551b15b836e6e01d1b7350909baf3c8c8d83260c1190fbf4544333e6936de"
 
 [[fetched]]
 file = "Amiri-Regular.ttf"
@@ -1277,10 +1277,10 @@ author = "The Amiri Project Authors (Khaled Hosny)"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/amiri"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/amiri/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "72de68e5954f4fdd24702292ef5a32f003ca960ec9330dc86e5eefb5dffb9b22"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "ab391c4147d054c48976e98322ad0eefe1427aa0e0502a12a4c75d80a70cfcd7"
 
 [[fetched]]
 file = "NotoSansHebrew[wdth,wght].ttf"
@@ -1290,10 +1290,10 @@ author = "The Noto Project Authors"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notosanshebrew"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notosanshebrew/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "9b9fe028b5ba74d231659a1bbaf0ed09b11e759d1ca6a070999e16d151616b47"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "7ef36a2c3593758cdb622e1bdef4f84523e92fbc3ccc667438dd80ff54c2de88"
 
 [[fetched]]
 file = "NotoSansDevanagari[wdth,wght].ttf"
@@ -1303,10 +1303,10 @@ author = "The Noto Project Authors"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notosansdevanagari"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notosansdevanagari/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "a216f6f8d85c7228093e0ee5e258d9d377e6671f68acb4db1930b29583d0f331"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "14ec4af41f27482216d1c2229f417ff9b1425e1babb014e57d1d40d03229853e"
 
 [[fetched]]
 file = "NotoSansThai[wdth,wght].ttf"
@@ -1316,10 +1316,10 @@ author = "The Noto Project Authors"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notosansthai"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notosansthai/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "2e98fd23a52d253db8612cd5942c8f2ff4111b21d2367050fdca91d8ccc374a0"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "5a1c559bb539583c8a1fd99d1c5b9491e5e14478c9cd2bd0970d5c3096cc9ef8"
 
 [[fetched]]
 file = "NotoSansArmenian[wdth,wght].ttf"
@@ -1329,10 +1329,10 @@ author = "The Noto Project Authors"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notosansarmenian"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notosansarmenian/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "0468358b316f69f405b55cadf8a8314e16e3610b8feaad96772bd5d968112d02"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "0870908d8318435a5daf1cd280ae15063f990cd9ad60f3e94c734ce9e1ffef71"
 
 [[fetched]]
 file = "NotoSansGeorgian[wdth,wght].ttf"
@@ -1342,10 +1342,10 @@ author = "The Noto Project Authors"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notosansgeorgian"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notosansgeorgian/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "8c02263c5d73d40544f9ed91e30c4e947407057a3cc430d7b786189aeceff6df"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "dc591156f36842d38996c4a7a17fee9bb58e45da3e2cac7a31b7d33de700adb9"
 
 [[fetched]]
 file = "NotoSansTamil[wdth,wght].ttf"
@@ -1355,10 +1355,10 @@ author = "The Noto Project Authors"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notosanstamil"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notosanstamil/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "f8ff8ce7d0a81bf8d5e121c635ef027250c531f2fd37d5988b8dd6e45f19d7f1"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "aa3a9b321f4b0bb2c40203ffbde9af89713227866e0e13f76e5b9eeea727cf88"
 
 [[fetched]]
 file = "CharisSIL-Regular.ttf"
@@ -1368,10 +1368,10 @@ author = "SIL International"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/charissil"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/charissil/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "0acda775b4dedaf980821f590206a692779ee495170018ee2b9caf1c50fc136a"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "346337374aa347d64ee015b26d441f1970d8631914e2f3941b00e1c4761e28c5"
 
 [[fetched]]
 file = "ZCOOLXiaoWei-Regular.ttf"
@@ -1381,10 +1381,10 @@ author = "The ZCOOL XiaoWei Project Authors"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/zcoolxiaowei"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/zcoolxiaowei/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "a094514ca57cf8f9c5e8d8d1adab5d8cd3a377297ff016f9df2c05b3ecd77f0a"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "a42b620140f493db42f741351dfbf343c0936d58588ee8004b8b2a218d997ff1"
 
 [[fetched]]
 file = "ShipporiMincho-Regular.ttf"
@@ -1394,10 +1394,10 @@ author = "The Shippori Mincho Project Authors (FONTDASU)"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/shipporimincho"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/shipporimincho/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "41fba056279be5f45ff9a99e44b7b53897b42732f5806d8e666e0ab49ac6bd38"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "769b5269f0f9bc6534b352c0e6bd856a566e03ff788f107191c2d835863570b2"
 
 [[fetched]]
 file = "GowunBatang-Regular.ttf"
@@ -1407,10 +1407,10 @@ author = "The Gowun Batang Project Authors (Yanghee Ryu)"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/gowunbatang"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/gowunbatang/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "49a57cc769fa9affd6eefb9070a61e3d3f6b757c97cafb15848bc6d1c81acc78"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "466c593e7147412e748af4856d5ad14709b5a860bdf62b9c2546f2c5874e9849"
 
 [[fetched]]
 file = "NotoColorEmoji-Regular.ttf"
@@ -1420,10 +1420,10 @@ author = "Google Inc."
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notocoloremoji"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/notocoloremoji/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "ac564676d10054a8445923dfc2dfb13c042d97888bd27c1b6ec6dfe89a9d8d62"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "4d82a18d8d95f60ba883ce242bbadbf84a576e987745dd7ba38d71c67cff2d73"
 
 [[fetched]]
 file = "Inter[opsz,wght].ttf"
@@ -1433,10 +1433,10 @@ author = "The Inter Project Authors (Rasmus Andersson)"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/inter"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/inter/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031"
 
 [[fetched]]
 file = "Inter-Italic[opsz,wght].ttf"
@@ -1446,10 +1446,10 @@ author = "The Inter Project Authors (Rasmus Andersson)"
 source = "https://github.com/google/fonts/tree/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/inter"
 licence = "OFL-1.1"
 licence_url = "https://raw.githubusercontent.com/google/fonts/9710da1eacb3be272583c3224dcb70f9da6eadbb/ofl/inter/OFL.txt"
-licence_sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+licence_sha256 = "5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57"
 kind = "font"
 usage = "Showcase PDF (cargo xtask demo-pdf)"
-sha256 = "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1"
+sha256 = "acd98e64795781b2058f07b18475e0ecee2a0fe2b42a49e2f9e37d0d6bf66ce6"
 
 [[asset]]
 path = "docs/brand/artcraft-logo-white.png"
@@ -1569,7 +1569,7 @@ source = "Contributor-original (see assets/app-icon/README.md)"
 licence = "MIT OR Apache-2.0"
 licence_file = "assets/app-icon/LICENSE.txt"
 kind = "icon"
-usage = "Runtime window/Dock icon on macOS (apps/patronuspdf/src/main.rs)"
+usage = "Runtime window/Dock icon on macOS (apps/pdfcraft/src/main.rs)"
 sha256 = "0c0c4049eb343e121183850df950ab60ecf446634c448e89e266a8252920002c"
 
 [[asset]]
@@ -1591,7 +1591,7 @@ source = "Contributor-original (see assets/app-icon/README.md)"
 licence = "MIT OR Apache-2.0"
 licence_file = "assets/app-icon/LICENSE.txt"
 kind = "icon"
-usage = "Embedded in patronuspdf.exe by apps/patronuspdf/build.rs (Explorer, taskbar, Start menu, Alt-Tab)"
+usage = "Embedded in pdfcraft.exe by apps/pdfcraft/build.rs (Explorer, taskbar, Start menu, Alt-Tab)"
 sha256 = "7fd4be7398ac648f4024bd53bade1f0a51f31c1f719a63f4076e3deab47a3fcd"
 
 [[asset]]
@@ -1602,7 +1602,7 @@ source = "Contributor-original (see assets/app-icon/nightly-provenance.json)"
 licence = "MIT OR Apache-2.0"
 licence_file = "assets/app-icon/LICENSE.txt"
 kind = "icon"
-usage = "Runtime window/Dock icon for Patronus PDF Nightly on macOS (apps/patronuspdf/src/main.rs)"
+usage = "Runtime window/Dock icon for Patronus PDF Nightly on macOS (apps/pdfcraft/src/main.rs)"
 sha256 = "0c0c4049eb343e121183850df950ab60ecf446634c448e89e266a8252920002c"
 
 [[asset]]
@@ -1624,7 +1624,7 @@ source = "Contributor-original (see assets/app-icon/nightly-provenance.json)"
 licence = "MIT OR Apache-2.0"
 licence_file = "assets/app-icon/LICENSE.txt"
 kind = "icon"
-usage = "Embedded in Nightly patronuspdf.exe by apps/patronuspdf/build.rs"
+usage = "Embedded in Nightly pdfcraft.exe by apps/pdfcraft/build.rs"
 sha256 = "7fd4be7398ac648f4024bd53bade1f0a51f31c1f719a63f4076e3deab47a3fcd"
 
 [[asset]]
@@ -1657,7 +1657,7 @@ source = "https://github.com/lucide-icons/lucide (npm lucide-static 1.49.0, icon
 licence = "ISC AND (MIT OR Apache-2.0)"
 licence_file = "assets/app-icon/LICENSE-document.txt"
 kind = "icon"
-usage = "Embedded in patronuspdf.exe as resource 2; the Windows installer uses it for Patronus PDF.Document and Applications/patronuspdf.exe PDF file associations"
+usage = "Embedded in pdfcraft.exe as resource 2; the Windows installer uses it for Patronus PDF.Document and Applications/pdfcraft.exe PDF file associations"
 sha256 = "910be5e0ecdc94ce00368077ca1bef449bd5d62a75516feeb37884296c6fac4d"
 
 [[asset]]
@@ -1734,7 +1734,7 @@ source = "Contributor-original (see assets/app-icon/README.md)"
 licence = "MIT OR Apache-2.0"
 licence_file = "assets/app-icon/LICENSE.txt"
 kind = "icon"
-usage = "Linux hicolor theme icon (packaging/linux/com.patronus.patronuspdf.desktop); runtime window icon on Windows and Linux (apps/patronuspdf/src/main.rs)"
+usage = "Linux hicolor theme icon (packaging/linux/com.patronus.patronuspdf.desktop); runtime window icon on Windows and Linux (apps/pdfcraft/src/main.rs)"
 sha256 = "03bdee5facd7e60da01b091f2566e35f3d0c937b01c5b5a9aebf59f386bbde06"
 
 [[asset]]
@@ -2043,10 +2043,10 @@ author = "Robert Knight (ocrs-models; trained on HierText, CC-BY-SA-4.0)"
 source = "https://github.com/robertknight/ocrs/blob/0c826441362a701c55560fefc17bf356b6d1037e/ocrs/examples/download-models.sh (author-published ONNX models; model card: https://huggingface.co/robertknight/ocrs/blob/df0edd170279ab971b53e094c627255a87e1a503/README.md, cc-by-sa-4.0)"
 licence = "CC-BY-SA-4.0"
 licence_url = "https://creativecommons.org/licenses/by-sa/4.0/legalcode.txt"
-licence_sha256 = "bedf1b23707b9e34157440e83f65464ff314fa9f6b1d39c7a8930d1645c2f8be"
+licence_sha256 = "28a9529c7d0bb4dc51f4bf5c116a3d16ef247a052f7591466768ddf563fd1cf5"
 kind = "model"
 usage = "Scan & OCR: finds words on page images (cargo xtask models)"
-sha256 = "bedf1b23707b9e34157440e83f65464ff314fa9f6b1d39c7a8930d1645c2f8be"
+sha256 = "a917b23dbd9524b465df7e922641b3ff2981623df4ded5a0234004ef2fee7cfe"
 
 [[fetched]]
 file = "text-recognition.onnx"
@@ -2056,16 +2056,16 @@ author = "Robert Knight (ocrs-models; trained on HierText, CC-BY-SA-4.0)"
 source = "https://github.com/robertknight/ocrs/blob/0c826441362a701c55560fefc17bf356b6d1037e/ocrs/examples/download-models.sh (author-published ONNX models; model card: https://huggingface.co/robertknight/ocrs/blob/df0edd170279ab971b53e094c627255a87e1a503/README.md, cc-by-sa-4.0)"
 licence = "CC-BY-SA-4.0"
 licence_url = "https://creativecommons.org/licenses/by-sa/4.0/legalcode.txt"
-licence_sha256 = "bedf1b23707b9e34157440e83f65464ff314fa9f6b1d39c7a8930d1645c2f8be"
+licence_sha256 = "28a9529c7d0bb4dc51f4bf5c116a3d16ef247a052f7591466768ddf563fd1cf5"
 kind = "model"
 usage = "Scan & OCR: reads the words it finds (cargo xtask models)"
-sha256 = "bedf1b23707b9e34157440e83f65464ff314fa9f6b1d39c7a8930d1645c2f8be"
+sha256 = "86c145c2edb96c8caed5b1ebb8f44d706408922211451c309c625157dd6061c5"
 
 [[build_input]]
 name = "craft-i18n"
 option = "CRAFT_I18N_DIR"
 title = "Interface translations: craft-i18n catalogs (locales/<code>/common.tsv and pdfcraft.tsv) for the 36 non-English interface languages registered in Patronus PDF"
-author = "The craft-i18n translators, including every translator of Patronus PDF's former in-repo catalogs (crates/ui-egui/src/i18n/*.tsv, migrated at patronuspdf@ecdd1e6)"
+author = "The craft-i18n translators, including every translator of Patronus PDF's former in-repo catalogs (crates/ui-egui/src/i18n/*.tsv, migrated at pdfcraft@ecdd1e6)"
 source = "https://github.com/storytold/craft-i18n (pinned by commit in craft-i18n.rev, which CI, releases and the flatpak manifests read)"
 licence = "MIT OR Apache-2.0"
 attribution = "https://github.com/storytold/craft-i18n/blob/main/ATTRIBUTION.md"
@@ -2149,6 +2149,7 @@ licence_file = "assets/icons/LICENSE-lucide.txt"
 kind = "icon"
 usage = "UI icon, embedded via crates/ui-egui/src/icon_data.rs"
 sha256 = "327d197328f9feb1f88c36c9db04e9b00fe717d877459f92fcd892f5e4c349fa"
+
 
 [[asset]]
 path = "assets/app-icon/source/patronus-pdf-shield.png"
