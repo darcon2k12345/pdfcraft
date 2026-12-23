@@ -26,32 +26,32 @@
     ],
     [
       "-1",
-      "Software\\Classes\\PatronusPdf.Document",
+      "Software\\Classes\\Patronus PDF.Document",
       "",
       "PDF Document"
     ],
     [
       "-1",
-      "Software\\Classes\\PatronusPdf.Document\\DefaultIcon",
+      "Software\\Classes\\Patronus PDF.Document\\DefaultIcon",
       "",
       "\"[#PatronusPdfExe]\",-2"
     ],
     [
       "-1",
-      "Software\\Classes\\PatronusPdf.Document\\shell\\open\\command",
+      "Software\\Classes\\Patronus PDF.Document\\shell\\open\\command",
       "",
       "\"[#PatronusPdfExe]\" \"%1\""
     ],
     [
       "-1",
-      "Software\\Classes\\PatronusPdf.Document",
+      "Software\\Classes\\Patronus PDF.Document",
       "TypeOverlay",
       ""
     ],
     [
       "-1",
       "Software\\Classes\\.pdf\\OpenWithProgids",
-      "PatronusPdf.Document",
+      "Patronus PDF.Document",
       ""
     ],
     [
@@ -100,7 +100,7 @@
       "-1",
       "Software\\Patronus PDF\\Capabilities\\FileAssociations",
       ".pdf",
-      "PatronusPdf.Document"
+      "Patronus PDF.Document"
     ],
     [
       "-1",

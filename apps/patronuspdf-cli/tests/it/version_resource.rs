@@ -35,7 +35,7 @@ fn the_exe_has_version_info_with_the_package_version() {
     for (key, value) in [
         ("ProductName", "Patronus PDF"),
         ("FileDescription", "Patronus PDF command-line tool"),
-        ("LegalCopyright", "Copyright (c) the PdfCraft contributors. MIT OR Apache-2.0."),
+        ("LegalCopyright", "Copyright (c) the Patronus PDF contributors. MIT OR Apache-2.0."),
         ("OriginalFilename", "patronuspdf-cli.exe"),
         ("InternalName", "patronuspdf-cli"),
         ("FileVersion", env!("CARGO_PKG_VERSION")),

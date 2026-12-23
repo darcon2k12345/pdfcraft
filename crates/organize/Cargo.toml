@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 patronuspdf-content = { workspace = true }
 patronuspdf-cos = { workspace = true }
+patronuspdf-model = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

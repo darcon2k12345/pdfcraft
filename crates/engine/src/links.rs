@@ -1,12 +1,12 @@
-//! Where Patronus support lives. One table, so the Help menu, the About dialog, the home screen,
+//! Support link for Patronus PDF. One table, so the Help menu, the About dialog, the home screen,
 //! and the CLI agree.
 
 use icu_properties::props::Script;
 use std::path::{Path, PathBuf};
 
-/// Patronus support email address.
+/// Email address for Patronus PDF support requests.
 pub const SUPPORT_EMAIL: &str = "support@patronusuk.com";
-/// Mailto URI opened by Request Support.
+/// Mailto URI opened when the user chooses Request Support.
 pub const SUPPORT: &str = "mailto:support@patronusuk.com";
 
 /// A link and the registry command that opens it.
@@ -15,11 +15,11 @@ pub struct Link {
     pub command: &'static str,
     pub label: &'static str,
     pub url: &'static str,
-    /// Lucide icon name.
+    /// Icon name: a name of the UI catalogue, or one of the app's own set.
     pub icon: &'static str,
 }
 
-/// The support link shown in the Help menu, About dialog, and home screen.
+/// Patronus PDF support link.
 pub const LINKS: &[Link] = &[Link { command: "help.request_support", label: "Request Support", url: SUPPORT, icon: "send" }];
 
 pub fn for_command(id: &str) -> Option<&'static Link> {

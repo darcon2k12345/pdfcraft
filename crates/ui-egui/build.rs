@@ -10,7 +10,7 @@
 //!
 //! - `CRAFT_I18N_DIR`, a craft-i18n checkout (storytold/craft-i18n, at the SHA in
 //!   `craft-i18n.rev`): `craft_i18n.rs` holds `CRAFT_I18N`, one (locale, shared catalog, Patronus PDF
-//!   catalog) entry per locale that has a `patronuspdf.tsv`. Unset, or not a checkout (a warning),
+//!   catalog) entry per locale that has a `pdfcraft.tsv`. Unset, or not a checkout (a warning),
 //!   it is empty and the interface is English only; with `CRAFT_I18N_REQUIRED=1` (CI and releases)
 //!   that is an error instead. Recipe: craft-i18n's `docs/integration.md`.
 
@@ -36,8 +36,8 @@ fn main() {
     }
 }
 
-/// The catalog this app reads in each locale: `locales/<locale>/patronuspdf.tsv`.
-const APP_CATALOG: &str = "patronuspdf.tsv";
+/// The catalog this app reads in each locale: `locales/<locale>/pdfcraft.tsv`.
+const APP_CATALOG: &str = "pdfcraft.tsv";
 
 /// `CRAFT_I18N` from `CRAFT_I18N_DIR`: the `Embedded` list the craft-i18n crate reads.
 fn craft_i18n() -> String {
@@ -117,11 +117,11 @@ fn read<T>(path: &std::path::Path, fallback: &str, parse: impl Fn(&str) -> Resul
     r.ok()
 }
 
-/// A non-empty string field of someone's people.toml entry, as a Rust `Option<&str>` literal.
-fn name(v: Option<&str>) -> String {
+/// A non-empty string field of someone's people.toml entry, as the builder call `.<method>("..")`; nothing when empty.
+fn name(method: &str, v: Option<&str>) -> String {
     match v.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(x) => format!("Some({x:?})"),
-        None => "None".into(),
+        Some(x) => format!(".{method}({x:?})"),
+        None => String::new(),
     }
 }
 
@@ -139,8 +139,9 @@ fn rows(json: &Value, k: &str) -> Vec<Value> {
 
 fn generate(json: &Value, people: &toml::Table) -> String {
     let mut o = String::new();
-    let _ = writeln!(o, "pub static TOTAL_COMMITS: u64 = {};", n(json, "commits"));
-    let _ = writeln!(o, "pub static CONTRIBUTORS: &[Contributor] = &[");
+    let _ = writeln!(o, "/// The credits tables baked from contributors/contributors.json.");
+    let _ = writeln!(o, "pub(crate) fn credits() -> Credits {{");
+    let _ = writeln!(o, "    let contributors: Vec<Contributor> = vec![");
     for c in rows(json, "contributors") {
         let login = c.get("login").and_then(Value::as_str).unwrap_or("");
         if login.is_empty() {
@@ -155,9 +156,9 @@ fn generate(json: &Value, people: &toml::Table) -> String {
             .or_else(|| if synced { c.get("github_name").and_then(Value::as_str) } else { None });
         let _ = writeln!(
             o,
-            "    Contributor {{ login: {login:?}, display_name: {}, real_name: {}, prs: {}, commits: {}, lines_added: {}, lines_deleted: {}, binary_added: {}, binary_deleted: {}, first_commit: {}, last_commit: {} }},",
-            name(display),
-            name(field("real_name")),
+            "        Contributor::new({login:?}){}{}.counts({}, {}).lines({}, {}).binary({}, {}).active({}, {}),",
+            name("display_name", display),
+            name("real_name", field("real_name")),
             n(&c, "prs"),
             n(&c, "commits"),
             n(&c, "lines_added"),
@@ -168,12 +169,12 @@ fn generate(json: &Value, people: &toml::Table) -> String {
             s(&c, "last_commit"),
         );
     }
-    let _ = writeln!(o, "];");
-    let _ = writeln!(o, "pub static MODELS: &[Model] = &[");
+    let _ = writeln!(o, "    ];");
+    let _ = writeln!(o, "    let models: Vec<ModelCredit> = vec![");
     for m in rows(json, "models") {
         let _ = writeln!(
             o,
-            "    Model {{ company: {}, model: {}, version: {}, commits: {}, lines_added: {}, lines_deleted: {} }},",
+            "        ModelCredit::new({}, {}, {}).work({}, {}, {}),",
             s(&m, "company"),
             s(&m, "model"),
             s(&m, "version"),
@@ -182,6 +183,8 @@ fn generate(json: &Value, people: &toml::Table) -> String {
             n(&m, "lines_deleted"),
         );
     }
-    let _ = writeln!(o, "];");
+    let _ = writeln!(o, "    ];");
+    let _ = writeln!(o, "    Credits::new(contributors, models, {})", n(json, "commits"));
+    let _ = writeln!(o, "}}");
     o
 }
