@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use patronuspdf_cos::{Dict, Document, Object, SaveOptions, write_incremental};
+use pdfcraft_cos::{Dict, Document, Object, SaveOptions, write_incremental};
 
 use super::*;
 use crate::data::{
@@ -14,6 +14,7 @@ use crate::fixtures::{
 use crate::layout::Item;
 use crate::layout::WidgetKind;
 use crate::model::*;
+use crate::parse::measure_css;
 use crate::script::{NodeKind, Overrides, apply_overrides, fields_by_som, form_tree, overrides, rerender, set_overrides};
 
 /// The widgets laid out on `page`, in order.
@@ -26,25 +27,82 @@ fn texts(page: &Page) -> Vec<String> {
     page.items.iter().filter_map(|i| if let Item::Text(s) = i { Some(s.text.clone()) } else { None }).collect()
 }
 
-/// Measurements in points, inches, millimeters and centimeters convert to points, a bare
-/// number is points, and an `em` length, a non-number or a NaN is `None`.
+/// Measurements in points, inches, millimeters and centimeters convert to points; per XFA 3.3
+/// §Measurements (p. 36–38), a bare number is inches in template attributes (`measure`) and
+/// points in rich-text CSS (`measure_css`); an `em` length, a non-number or a NaN is `None`.
 #[test]
 fn measurements_convert_to_points() {
     assert_eq!(measure("72pt"), Some(72.0));
     assert_eq!(measure("1in"), Some(72.0));
+    assert_eq!(measure("1"), measure("1in"));
+    assert_eq!(measure("1"), Some(72.0));
     assert!((measure("25.4mm").unwrap() - 72.0).abs() < 1e-9);
     assert!((measure("2.54cm").unwrap() - 72.0).abs() < 1e-9);
-    assert_eq!(measure(" 12 "), Some(12.0));
+    assert_eq!(measure(" 12 "), Some(864.0));
+    assert_eq!(measure("0"), Some(0.0));
     assert_eq!(measure("3em"), None);
     assert_eq!(measure("abc"), None);
     assert_eq!(measure("NaNpt"), None);
+    // Rich-text CSS keeps bare numbers as points.
+    assert_eq!(measure_css(" 12 "), Some(12.0));
+    assert_eq!(measure_css("12"), Some(12.0));
+    assert_eq!(measure_css("1in"), Some(72.0));
+    assert_eq!(measure_css("0"), Some(0.0));
+    assert_eq!(measure_css("3em"), None);
+}
+
+/// Bare measurement attributes in a template are inches (XFA 3.3 §Measurements, p. 36–38),
+/// so `x="0.5" y="1" w="3in" h="10mm"` places the field and draw at x=36pt, y=72pt, w=216pt,
+/// h≈28.35pt.
+#[test]
+fn bare_template_measurements_lay_out_as_inches() {
+    let xdp = r#"<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+<subform name="form" layout="position">
+ <pageSet><pageArea name="p"><contentArea x="0" y="0" w="8.5in" h="11in"/><medium short="8.5in" long="11in"/></pageArea></pageSet>
+ <field name="box" x="0.5" y="1" w="3in" h="10mm"><ui><textEdit/></ui></field>
+ <draw name="panel" x="0.5" y="1" w="3in" h="10mm"><border><fill><color value="220,220,220"/></fill></border></draw>
+</subform>
+</template></xdp:xdp>"#;
+    let form = layout_xml(xdp).unwrap();
+    let page = &form.pages[0];
+    let expected_h = 10.0 * 72.0 / 25.4;
+    let field = widgets(page).into_iter().find(|w| w.name == "box").unwrap();
+    assert!((field.rect.x - 36.0).abs() < 0.01, "field x should be 0.5in = 36pt: {:?}", field.rect);
+    assert!((field.rect.y - 72.0).abs() < 0.01, "field y should be 1in = 72pt: {:?}", field.rect);
+    assert!((field.rect.w - 216.0).abs() < 0.01, "field w should be 3in = 216pt: {:?}", field.rect);
+    assert!((field.rect.h - expected_h).abs() < 0.01, "field h should be 10mm ≈ 28.35pt: {:?}", field.rect);
+    let fill_rect = page.items.iter().find_map(|i| if let Item::Fill { rect, .. } = i { Some(rect) } else { None }).unwrap();
+    assert!((fill_rect.x - 36.0).abs() < 0.01 && (fill_rect.y - 72.0).abs() < 0.01, "draw origin: {fill_rect:?}");
+    assert!((fill_rect.w - 216.0).abs() < 0.01 && (fill_rect.h - expected_h).abs() < 0.01, "draw size: {fill_rect:?}");
+}
+
+/// Template `<font size="1"/>` is a 1-inch (72 pt) font per XFA 3.3 §Measurements Example 2.5,
+/// while rich-text XHTML/CSS `style="font-size:12"` keeps treating a bare number as 12 pt.
+#[test]
+fn bare_font_size_is_inches_in_template_and_points_in_rich_text_css() {
+    let xdp = r#"<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+<subform name="form" layout="tb">
+ <pageSet><pageArea name="p"><contentArea x="0.5in" y="0.5in" w="7.5in" h="10in"/><medium short="8.5in" long="11in"/></pageArea></pageSet>
+ <draw name="big" w="6in" h="2in"><font typeface="Arial" size="1"/><value><text>OneInch</text></value></draw>
+ <draw name="rich" w="6in" h="1in"><font typeface="Arial" size="10pt"/><value><exData contentType="text/html"><body xmlns="http://www.w3.org/1999/xhtml"><p><span style="font-size:12">TwelvePt</span></p></body></exData></value></draw>
+</subform>
+</template></xdp:xdp>"#;
+    let (tpl, _) = parse(xdp).unwrap();
+    let Node::Draw(big) = &tpl.root.children[0] else { panic!("expected first draw") };
+    assert_eq!(big.common.font.size, Some(72.0), "template <font size=\"1\"/> is 72pt");
+    let form = layout_xml(xdp).unwrap();
+    let spans: Vec<&text::Span> = form.pages[0].items.iter().filter_map(|i| if let Item::Text(s) = i { Some(s) } else { None }).collect();
+    let one_inch = spans.iter().find(|s| s.text == "OneInch").unwrap();
+    let twelve_pt = spans.iter().find(|s| s.text == "TwelvePt").unwrap();
+    assert!((one_inch.face.size - 72.0).abs() < 0.01, "laid-out template font size should be 72pt: {}", one_inch.face.size);
+    assert!((twelve_pt.face.size - 12.0).abs() < 0.01, "laid-out CSS font-size:12 should stay 12pt: {}", twelve_pt.face.size);
 }
 
 /// Two draws of the same text, one at `fontHorizontalScale="80%"`, each 90% as wide as the
 /// text is at full width, and a rich-text draw condensed to half by its span style.
 fn scaled_text_template() -> (String, &'static str) {
     const TEXT: &str = "Approving authority name and title";
-    let w = patronuspdf_fonts::helvetica_width(TEXT, 10.0) * 0.9;
+    let w = pdfcraft_fonts::helvetica_width(TEXT, 10.0) * 0.9;
     let xdp = format!(
         r##"<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
 <subform name="form" layout="tb">
@@ -285,7 +343,7 @@ fn embedded_text_shows_each_instances_data() {
 </pageArea></pageSet>
 <subform name="row" layout="tb"><occur min="1" max="-1" initial="3"/>
  <field name="amount" id="amount" presence="hidden" w="1in" h="0.2in"><ui><textEdit/></ui><value><text>none</text></value></field>
- <field name="due" id="due" presence="hidden" w="1in" h="0.2in"><ui><dateTimeEdit/></ui><format><picture>date{{MM/DD/YYYY}}</picture></format></field>
+ <field name="due" id="due" presence="hidden" w="1in" h="0.2in"><ui><dateTimeEdit/><picture>date{{DD/MM/YYYY}}</picture></ui><value><date>20261109</date></value><format><picture>date{{MM/DD/YYYY}}</picture></format></field>
  <draw w="4in" h="0.3in"><value>{}</value></draw>
  <draw w="4in" h="0.3in"><value>{}</value></draw>
 </subform>
@@ -306,10 +364,16 @@ fn embedded_text_shows_each_instances_data() {
     let form = crate::layout::layout(&tpl, Some(&data)).unwrap();
     let all: Vec<String> = form.pages.iter().flat_map(texts).collect();
     let joined = all.join(" | ");
-    for want in ["Stamp Paid", "Amount 10", "Amount 20", "Amount none", "Due 11/04/2026", "Due 12/25/2026", "Picks A"] {
+    for want in ["Stamp Paid", "Amount 10", "Amount 20", "Amount none", "Due 11/04/2026", "Due 12/25/2026", "Due 11/09/2026", "Picks A"] {
         assert!(joined.contains(want), "{want} in {joined}");
     }
     assert!(joined.contains('B'), "both picks: {joined}");
+
+    // Without a datasets packet, every row shows the template's default through its display
+    // picture too.
+    let form = crate::layout::layout(&tpl, None).unwrap();
+    let joined = form.pages.iter().flat_map(texts).collect::<Vec<_>>().join(" | ");
+    assert_eq!(joined.matches("Due 11/09/2026").count(), 3, "{joined}");
 }
 
 #[test]
@@ -426,6 +490,8 @@ fn the_xdp_template_wins_over_the_config_packets_template_element() {
     assert_eq!(tpl.root.common.name.as_deref(), Some("form"));
 }
 
+/// The sample form lays out over two pages: captions, draws and page numbers are drawn,
+/// hidden draws take no space, and each field gets its widget with its size, kind and SOM path.
 #[test]
 fn layout_places_captions_fields_and_sizes_containers_to_their_content() {
     let form = layout_xml(&template(1)).unwrap();
@@ -484,6 +550,125 @@ fn layout_places_captions_fields_and_sizes_containers_to_their_content() {
     );
 }
 
+/// The left edges of the lines of a draw `w` points wide holding `text` in Arial 8 pt, with
+/// `para` attributes, from the content area's left edge (0.5in).
+fn line_starts(text: &str, w: f64, para: &str) -> Vec<f64> {
+    let xdp = format!(
+        r##"<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+<subform name="form" layout="tb">
+ <pageSet><pageArea name="front"><contentArea x="0.5in" y="0.5in" w="7.5in" h="10in"/><medium short="8.5in" long="11in"/></pageArea></pageSet>
+ <draw name="label" w="{w}pt" h="1in"><value><text>{text}</text></value><font typeface="Arial" size="8pt"/><para {para} lineHeight="8pt"/></draw>
+</subform>
+</template></xdp:xdp>"##
+    );
+    let form = layout_xml(&xdp).unwrap();
+    let mut lines: Vec<(i64, f64)> = Vec::new();
+    for item in &form.pages[0].items {
+        let Item::Text(s) = item else { continue };
+        let key = (s.baseline * 100.0).round() as i64;
+        match lines.iter_mut().find(|(b, _)| *b == key) {
+            Some((_, x)) => *x = x.min(s.x),
+            None => lines.push((key, s.x)),
+        }
+    }
+    lines.sort_by_key(|(b, _)| *b);
+    lines.into_iter().map(|(_, x)| x - 36.0).collect()
+}
+
+/// A negative textIndent hangs the first line: it starts left of the others, never left of the
+/// box, and the other lines move in by the hang. A positive indent still moves only the first line.
+#[test]
+fn a_negative_text_indent_hangs_the_first_line_and_indents_the_rest() {
+    let text = "11. SERVICE MEMBER BALANCE (TOTAL)";
+    // No left margin: the first line starts at the box's edge and the others 18pt in.
+    let starts = line_starts(text, 58.0, r#"textIndent="-18pt""#);
+    assert!(starts.len() >= 3, "{starts:?}");
+    assert!(starts[0].abs() < 1e-6, "first line at the edge: {starts:?}");
+    assert!(starts[1..].iter().all(|x| (x - 18.0).abs() < 1e-6), "the rest hang 18pt in: {starts:?}");
+    // With a left margin wider than the hang, the first line starts at the margin less the hang.
+    let starts = line_starts(text, 90.0, r#"marginLeft="30pt" textIndent="-18pt""#);
+    assert!(starts.len() >= 2, "{starts:?}");
+    assert!((starts[0] - 12.0).abs() < 1e-6 && starts[1..].iter().all(|x| (x - 30.0).abs() < 1e-6), "{starts:?}");
+    // A positive indent still moves only the first line in.
+    let starts = line_starts(text, 58.0, r#"textIndent="10pt""#);
+    assert!((starts[0] - 10.0).abs() < 1e-6 && starts[1..].iter().all(|x| x.abs() < 1e-6), "{starts:?}");
+    // Without a negative indent a negative left margin moves every line left, as before.
+    let starts = line_starts(text, 58.0, r#"marginLeft="-6pt""#);
+    assert!(starts.iter().all(|x| (x + 6.0).abs() < 1e-6), "{starts:?}");
+    let starts = line_starts(text, 58.0, r#"marginLeft="-6pt" textIndent="10pt""#);
+    assert!((starts[0] - 4.0).abs() < 1e-6 && starts[1..].iter().all(|x| (x + 6.0).abs() < 1e-6), "{starts:?}");
+}
+
+/// A hang wider than its box is bounded by it: every line still starts and ends inside the box,
+/// and lines after the first keep room for the widest glyph when the text wraps.
+#[test]
+fn a_hang_wider_than_the_box_keeps_every_line_inside_it() {
+    // A 58pt box hanging its first line by 100pt, right-aligned.
+    for text in ["AB CD EF", "ABCDEFGHIJ KLMNOPQRST UVWXYZ MMMM WWWW"] {
+        let xdp = format!(
+            r##"<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+<subform name="form" layout="tb">
+ <pageSet><pageArea name="front"><contentArea x="0.5in" y="0.5in" w="7.5in" h="10in"/><medium short="8.5in" long="11in"/></pageArea></pageSet>
+ <draw name="label" w="58pt" h="5in"><value><text>{text}</text></value><font typeface="Arial" size="8pt"/><para hAlign="right" textIndent="-100pt" lineHeight="8pt"/></draw>
+</subform>
+</template></xdp:xdp>"##
+        );
+        let form = layout_xml(&xdp).unwrap();
+        let mut lines = std::collections::BTreeSet::new();
+        for item in &form.pages[0].items {
+            let Item::Text(s) = item else { continue };
+            lines.insert((s.baseline * 100.0).round() as i64);
+            let right = s.x + s.face.width(s.text.trim_end());
+            assert!(s.x >= 36.0 - 1e-6 && right <= 36.0 + 58.0 + 1e-6, "{text}: {:?} runs from {} to {right}", s.text, s.x);
+        }
+        if text.len() > 10 {
+            assert!(lines.len() > 1, "{text}: wraps onto more lines ({})", lines.len());
+        }
+    }
+}
+
+/// A label without a width that hangs its first line is as wide as that line is laid out: the
+/// hang takes back the left margin the first line doesn't use, so right-aligned text starts at
+/// the label's x.
+#[test]
+fn a_label_without_a_width_measures_its_hanging_indent_as_it_is_laid_out() {
+    let items = positioned(
+        r#"<draw name="a" x="1in" y="0"><value><text>11. BALANCE</text></value><font typeface="Arial" size="8pt"/><para hAlign="right" marginLeft="18pt" textIndent="-18pt"/></draw>"#,
+    );
+    let span = items.iter().find_map(|i| if let Item::Text(s) = i { Some(s) } else { None }).expect("the text");
+    assert!((span.x - (36.0 + 72.0)).abs() < 0.05, "starts at its x: {}", span.x);
+}
+
+/// A row subform outside a table is as tall as its cells and its margins, once (XFA 3.3 pp.
+/// 49-50: the content region is the extent less the margins). Against the same row without
+/// margins: the cell keeps its own height, starts one top margin lower, and what follows the
+/// row starts one bottom margin below the cell.
+#[test]
+fn a_rows_margins_count_once_in_its_height() {
+    let laid_out = |margin: &str| {
+        let xml = format!(
+            r#"<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+<subform name="form" layout="tb">
+ <pageSet><pageArea name="p"><contentArea x="0.5in" y="0.5in" w="7.5in" h="10in"/><medium short="8.5in" long="11in"/></pageArea></pageSet>
+ <subform name="line" layout="row">{margin}<field name="a" w="2in" h="0.3in"><ui><textEdit/></ui></field></subform>
+ <field name="after" w="2in" h="0.3in"><ui><textEdit/></ui></field>
+</subform></template>"#
+        );
+        let form = layout_xml(&xml).unwrap();
+        let rect = |som: &str| widgets(&form.pages[0]).into_iter().find(|w| w.som == som).map(|w| w.rect).unwrap();
+        (rect("form[0].line[0].a[0]"), rect("form[0].after[0]"))
+    };
+    let (top, bottom) = (18.0, 9.0);
+    let (a0, after0) = laid_out("");
+    let (a, after) = laid_out(r#"<margin topInset="0.25in" bottomInset="0.125in"/>"#);
+    assert!((a.h - a0.h).abs() < 0.01, "the cell keeps its own height: {a:?} vs {a0:?}");
+    assert!((a.y - (a0.y + top)).abs() < 0.01, "the cell starts one top margin lower: {a:?} vs {a0:?}");
+    assert!((after0.y - a0.bottom()).abs() < 0.01, "without margins what follows starts at the cell's end: {a0:?} {after0:?}");
+    assert!((after.y - (a.bottom() + bottom)).abs() < 0.01, "the row's bottom margin once: {a:?} {after:?}");
+}
+
+/// A long table breaks across pages between whole rows, repeats its header row at the top of
+/// each page it continues on, and keeps every row (and field name) once.
 #[test]
 fn tables_break_across_pages_and_repeat_their_header_row() {
     let form = layout_xml(&template(40)).unwrap();
@@ -502,6 +687,58 @@ fn tables_break_across_pages_and_repeat_their_header_row() {
     let all: Vec<&str> = form.pages.iter().flat_map(|p| widgets(p).into_iter().map(|w| w.name.as_str()).collect::<Vec<_>>()).collect();
     assert_eq!(all.iter().filter(|n| n.starts_with("from")).count(), 40);
     assert_eq!(all.len(), all.iter().collect::<std::collections::HashSet<_>>().len(), "field names are unique");
+}
+
+/// A form a viewer saved with its pages drawn, holding only its signature box, is laid out from
+/// its template when its configuration says it must be rendered dynamically: its other fields
+/// live there. Signed, it is left as saved (laying it out would change what was signed), as it is
+/// without that configuration or with `forbidden`.
+#[test]
+fn a_form_saved_with_its_pages_is_laid_out_when_it_requires_dynamic_rendering() {
+    let open = |render: &str, signed: bool| Document::open(Arc::new(crate::fixtures::saved_with_pages_shell(render, signed))).unwrap();
+    let mut doc = open("required", false);
+    assert!(is_dynamic(&doc));
+    let report = render_into(&mut doc).unwrap();
+    assert_eq!(report.fields, 2, "the text field from the template, and the signature box");
+    assert!(!is_dynamic(&open("required", true)), "signed: left as saved");
+    assert!(!is_dynamic(&open("", false)), "no configuration: the fields it has are the form's");
+    assert!(!is_dynamic(&open("forbidden", false)));
+    // A box under nested fields is found; past the 32 levels looked at, the form counts as signed.
+    let deep = |depth: usize| Document::open(Arc::new(crate::fixtures::deep_saved_with_pages_shell(depth))).unwrap();
+    assert!(is_dynamic(&deep(5)), "nested, unsigned");
+    assert!(!is_dynamic(&deep(40)), "too deep to tell: as if signed");
+    // The page lists the box under its new number, and the box knows its parent.
+    let doc = deep(5);
+    let page = doc.get(pdfcraft_cos::ObjRef::new(3, 0));
+    let annot = page.as_dict().and_then(|d| d.get(b"Annots")).and_then(|a| a.as_array().and_then(|a| a.first().cloned())).and_then(|a| a.as_ref());
+    let widget = annot.map(|r| doc.get(r));
+    assert_eq!(widget.as_ref().and_then(|w| w.as_dict().and_then(|d| d.name(b"FT")).map(<[u8]>::to_vec)), Some(b"Sig".to_vec()));
+    assert!(widget.as_ref().and_then(|w| w.as_dict().map(|d| d.contains(b"Parent"))).unwrap_or(false));
+}
+
+/// Only the configuration packet's `acrobat/acrobat7/dynamicRender` asks for dynamic rendering:
+/// not the same element elsewhere, another element that starts with `config`, or another value.
+#[test]
+fn dynamic_rendering_is_read_from_the_configuration_only() {
+    let required = crate::packets::requires_dynamic_render;
+    let config = |inner: &str| {
+        format!(
+            r#"<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><config xmlns="http://www.xfa.org/schema/xci/3.1/">{inner}</config><template/></xdp:xdp>"#
+        )
+    };
+    assert!(required(&config("<acrobat><acrobat7><dynamicRender> required </dynamicRender></acrobat7></acrobat>")));
+    assert!(!required(&config("<acrobat><acrobat7><dynamicRender>forbidden</dynamicRender></acrobat7></acrobat>")));
+    assert!(!required(&config("<acrobat><dynamicRender>required</dynamicRender></acrobat>")), "not under acrobat7");
+    assert!(!required(&config("")));
+    assert!(!required("<configuration><acrobat><acrobat7><dynamicRender>required</dynamicRender></acrobat7></acrobat></configuration>"));
+    assert!(!required("<template><acrobat><acrobat7><dynamicRender>required</dynamicRender></acrobat7></acrobat></template>"));
+    assert!(!required("<config><acrobat><acrobat7><dynamicRender>required"), "no end tag");
+    // A data node named `config` before the configuration packet is not the configuration.
+    let data_first = r#"<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><form><config>x</config></form></xfa:data></xfa:datasets><config xmlns="http://www.xfa.org/schema/xci/3.1/"><acrobat><acrobat7><dynamicRender>required</dynamicRender></acrobat7></acrobat></config><template/></xdp:xdp>"#;
+    assert!(required(data_first), "the configuration packet after a data node named config");
+    let only_data = r#"<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><config><acrobat><acrobat7><dynamicRender>required</dynamicRender></acrobat7></acrobat></config></xfa:data></xfa:datasets><template/></xdp:xdp>"#;
+    assert!(!required(only_data), "a data node shaped like a configuration");
+    assert!(required("<config><acrobat><acrobat7><dynamicRender>required</dynamicRender></acrobat7></acrobat></config>"), "a bare config packet");
 }
 
 /// Laying a dynamic form out into its PDF replaces the placeholder page with the template's pages
@@ -628,6 +865,54 @@ fn form_text_the_standard_fonts_cannot_draw_is_reported() {
     let latin = xdp.replace("申请表", "Application").replace("签名", "Signature");
     let mut doc = Document::open(Arc::new(shell(&latin))).unwrap();
     assert!(!render_into(&mut doc).unwrap().warnings.iter().any(|w| w.contains("standard fonts")));
+}
+
+/// Thai in a dynamic form's own text is drawn from the Thai face, as PdfCraft's other text is:
+/// Type 3 glyphs with a ToUnicode map beside the standard font, with no `?` and no warning. A
+/// Thai sentence longer than its box breaks between letters, never before a vowel or tone mark.
+/// A build without a Thai face reports the text, as any text the standard fonts can't draw.
+#[test]
+fn thai_form_text_is_drawn_from_the_thai_face() {
+    let sentence = "กรุณากรอกข้อมูลให้ครบถ้วนก่อนยื่นคำร้อง";
+    let xdp = format!(
+        r##"<?xml version="1.0" encoding="UTF-8"?>
+<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><template xmlns="http://www.xfa.org/schema/xfa-template/3.3/"><subform name="form" layout="tb">
+<draw w="3in" h="0.3in"><value><text>ชื่อ Name น้ำ</text></value></draw><draw w="0.6in" h="2in"><value><text>{sentence}</text></value></draw>
+</subform></template></xdp:xdp>"##
+    );
+    let mut doc = Document::open(Arc::new(shell(&xdp))).unwrap();
+    let report = render_into(&mut doc).unwrap();
+    let warned = report.warnings.iter().any(|w| w.contains("standard fonts can't draw"));
+    if pdfcraft_fonts::document_thai_font().is_none() {
+        assert!(warned, "{:?}", report.warnings);
+        return;
+    }
+    assert!(!warned, "{:?}", report.warnings);
+    let root = doc.get(doc.root().unwrap());
+    let pages = doc.resolve(root.as_dict().unwrap().get(b"Pages").unwrap());
+    let kid = pages.as_dict().unwrap().get(b"Kids").unwrap().as_array().unwrap()[0].clone();
+    let page = doc.resolve(&kid).as_dict().unwrap().clone();
+    let contents = doc.resolve(page.get(b"Contents").unwrap());
+    let Object::Stream(c) = &*contents else { panic!("a content stream") };
+    let ops = String::from_utf8_lossy(&c.decoded().unwrap()).into_owned();
+    assert!(ops.contains("/PCTh") && ops.contains("Name") && !ops.contains("(?"), "{ops}");
+    let res = doc.resolve(page.get(b"Resources").unwrap());
+    let fonts = doc.resolve(res.as_dict().unwrap().get(b"Font").unwrap()).as_dict().unwrap().clone();
+    let thai: Vec<Dict> = fonts.iter().filter(|(k, _)| k.starts_with(b"PCTh")).map(|(_, v)| doc.resolve(v).as_dict().unwrap().clone()).collect();
+    assert_eq!(thai.len(), 1, "one set of Thai fonts for the page");
+    assert_eq!(thai[0].name(b"Subtype"), Some(&b"Type3"[..]));
+    let Object::Stream(map) = &*doc.resolve(thai[0].get(b"ToUnicode").unwrap()) else { panic!("a ToUnicode stream") };
+    let mapped = String::from_utf8_lossy(&map.decoded().unwrap()).into_owned();
+    // น้ำ copies as typed.
+    assert!(mapped.contains("<0E190E490E33>"), "{mapped}");
+    // The sentence is laid out over several lines, each starting on a letter.
+    let form = layout_xml(&xdp).unwrap();
+    let lines: Vec<String> = texts(&form.pages[0]).into_iter().filter(|t| !t.contains("Name")).collect();
+    assert!(lines.len() > 1, "{lines:?}");
+    assert_eq!(lines.concat(), sentence);
+    assert!(lines.iter().all(|l| !l.starts_with(pdfcraft_fonts::shaped_text::joins_previous)), "{lines:?}");
+    // Nor does one end on a leading vowel (เ แ โ ใ ไ), which is written before its consonant.
+    assert!(lines.iter().all(|l| !l.ends_with(|c: char| ('\u{0E40}'..='\u{0E44}').contains(&c))), "{lines:?}");
 }
 
 /// A template whose page shows objects only on screen (`relevant="-print"`), only in print
@@ -834,7 +1119,7 @@ fn screen_only_and_print_only_objects_are_written_with_flags_and_layers() {
                 .unwrap()
         };
         let (screen, print) = (group(b"Screen"), group(b"Print"));
-        let state = |r: patronuspdf_cos::ObjRef, event: &[u8], key: &[u8]| {
+        let state = |r: pdfcraft_cos::ObjRef, event: &[u8], key: &[u8]| {
             let g = doc.get(r);
             let usage = g.as_dict().unwrap().get(b"Usage").unwrap().as_dict().unwrap().clone();
             usage.get(event).unwrap().as_dict().unwrap().name(key).unwrap().to_vec()
@@ -879,7 +1164,7 @@ fn screen_only_and_print_only_objects_are_written_with_flags_and_layers() {
     let (tpl, _) = parse(&xdp).unwrap();
     rerender(&mut doc, &tpl).unwrap();
     check(&doc);
-    // Stripping the XFA keeps the layers the pages use, without Patronus PDF's key.
+    // Stripping the XFA keeps the layers the pages use, without PdfCraft's key.
     strip(&mut doc).unwrap();
     let catalog = doc.get(doc.root().unwrap());
     let props = doc.resolve(catalog.as_dict().unwrap().get(b"OCProperties").unwrap()).as_dict().unwrap().clone();
@@ -1347,9 +1632,9 @@ fn fit_passes_stop_once_the_draw_budget_is_spent() {
 #[test]
 fn a_packet_stream_listed_many_times_is_read_once() {
     let mut doc = Document::open(Arc::new(shell("<template><subform/></template>"))).unwrap();
-    let packet = patronuspdf_cos::ObjRef::new(5, 0);
+    let packet = pdfcraft_cos::ObjRef::new(5, 0);
     let items: Vec<Object> =
-        (0..1000).flat_map(|_| [Object::String(patronuspdf_cos::PdfString::literal(b"template".to_vec())), Object::Ref(packet)]).collect();
+        (0..1000).flat_map(|_| [Object::String(pdfcraft_cos::PdfString::literal(b"template".to_vec())), Object::Ref(packet)]).collect();
     let root = doc.root().unwrap();
     doc.update_dict(root, |c| {
         let mut acro = c.get(b"AcroForm").and_then(Object::as_dict).cloned().unwrap();
@@ -1388,6 +1673,45 @@ fn the_packets_can_be_one_stream_or_named_parts() {
     let doc = Document::open(Arc::new(shell_bytes(&utf16))).unwrap();
     let p = read_packets(&doc).unwrap().unwrap();
     assert!(p.xdp.starts_with("<template>"), "{:?}", &p.xdp[..20.min(p.xdp.len())]);
+}
+
+/// A template packet written with a namespace prefix (`<xfa:template xmlns:xfa="…">`, the form
+/// XFA 3.3 itself shows) is the same element as one in the default namespace: it is read as one
+/// stream, inside an XDP envelope and as a named part of an array, and lays out the same fields
+/// (#8322). An element whose name only starts with `template` is not one.
+#[test]
+fn a_template_written_with_a_namespace_prefix_is_read() {
+    let ns = "http://www.xfa.org/schema/xfa-template/3.3/";
+    let body = |p: &str| {
+        format!(
+            r#"<{p}subform name="form1" layout="tb"><{p}pageSet><{p}pageArea name="page"><{p}contentArea x="36pt" y="36pt" w="540pt" h="720pt"/><{p}medium short="612pt" long="792pt"/></{p}pageArea></{p}pageSet><{p}field name="first" w="108pt" h="18pt"><{p}ui><{p}textEdit/></{p}ui></{p}field><{p}field name="second" w="108pt" h="18pt"><{p}ui><{p}checkButton/></{p}ui></{p}field></{p}subform>"#
+        )
+    };
+    let plain = format!(r#"<template xmlns="{ns}">{}</template>"#, body(""));
+    let prefixed = format!(r#"<xfa:template xmlns:xfa="{ns}">{}</xfa:template>"#, body("xfa:"));
+    let names = |doc: &Document| -> Vec<String> {
+        let p = read_packets(doc).unwrap().unwrap();
+        layout_xml(&p.xdp).unwrap().pages.iter().flat_map(widgets).map(|w| w.name.clone()).collect()
+    };
+    let expected = names(&Document::open(Arc::new(shell(&plain))).unwrap());
+    assert_eq!(expected, ["first", "second"]);
+    assert_eq!(names(&Document::open(Arc::new(shell(&prefixed))).unwrap()), expected);
+    let enveloped = format!(r#"<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">{prefixed}</xdp:xdp>"#);
+    assert_eq!(names(&Document::open(Arc::new(shell(&enveloped))).unwrap()), expected);
+    // The template as a named part of an array.
+    let mut doc = Document::open(Arc::new(shell(&prefixed))).unwrap();
+    let parts = vec![Object::String(pdfcraft_cos::PdfString::literal(b"template".to_vec())), Object::Ref(pdfcraft_cos::ObjRef::new(5, 0))];
+    let root = doc.root().unwrap();
+    doc.update_dict(root, |c| {
+        let mut acro = c.get(b"AcroForm").and_then(Object::as_dict).cloned().unwrap();
+        acro.set(b"XFA".to_vec(), Object::Array(parts));
+        c.set(b"AcroForm".to_vec(), Object::Dict(acro));
+    })
+    .unwrap();
+    assert_eq!(names(&doc), expected);
+    // `<xfa:templates>` is another element.
+    let other = prefixed.replace("xfa:template", "xfa:templates");
+    assert_eq!(read_packets(&Document::open(Arc::new(shell(&other))).unwrap()).unwrap().unwrap().xdp, "");
 }
 
 /// Like [`shell`], but the packet bytes are given as-is.
@@ -1490,6 +1814,66 @@ fn a_date_is_read_from_the_data_in_its_data_picture() {
     let by = |n: &str| all.iter().find(|w| w.name == n).unwrap_or_else(|| panic!("no widget {n}"));
     assert_eq!(by("due").value.as_deref(), Some("10/18/2026"));
     assert_eq!(by("when").value.as_deref(), Some("10/18/2026"), "no data picture: the data holds ISO");
+}
+
+/// A non-interactive field is drawn as text, but it is still bound: it shows its data, not
+/// the template's default, and a date in its display pattern. It used to draw the default.
+#[test]
+fn a_non_interactive_field_draws_its_data() {
+    let xdp = r#"<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><template xmlns="http://www.xfa.org/schema/xfa-template/3.3/"><subform name="form" layout="tb"><pageSet><pageArea name="front"><contentArea x="0.5in" y="0.5in" w="7.5in" h="10in"/><medium short="8.5in" long="11in"/></pageArea></pageSet>
+ <field name="total" access="nonInteractive" w="2in" h="0.3in"><ui><textEdit/></ui><value><text>placeholder</text></value></field>
+ <field name="due" access="nonInteractive" w="2in" h="0.3in"><ui><dateTimeEdit/><picture>date{MM/DD/YYYY}</picture></ui><value><date/></value><bind match="once"><picture>date{YYYYMMDD}</picture></bind></field>
+ <field name="kept" access="nonInteractive" w="2in" h="0.3in"><ui><textEdit/></ui><value><text>fallback</text></value></field>
+ <field name="photo" access="nonInteractive" w="1in" h="1in"><ui><imageEdit/></ui></field>
+ <field name="pin" access="nonInteractive" w="2in" h="0.3in"><ui><passwordEdit/></ui></field>
+ <field name="verdict" access="nonInteractive" w="2in" h="0.3in"><ui><choiceList/></ui><items><text>Approved</text><text>Rejected</text></items><items save="1" presence="hidden"><text>APR</text><text>REJ</text></items></field>
+ <field name="field" access="nonInteractive" w="2in" h="0.3in"><ui><textEdit/></ui></field>
+ <field access="nonInteractive" w="2in" h="0.3in"><ui><textEdit/></ui><value><text>static note</text></value></field>
+ <field name="memo" access="nonInteractive" w="2in" h="0.3in"><ui><textEdit/></ui><value><text>template memo</text></value><bind match="none"/></field>
+ <field name="signed" access="nonInteractive" w="3in" h="0.3in"><ui><dateTimeEdit/></ui><format><picture>date{MMMM D, YYYY}</picture></format><value><date/></value></field>
+ <field name="status" access="nonInteractive" w="2in" h="0.3in"><ui><choiceList/></ui><items><text>Pending review</text><text>Closed</text></items><items save="1" presence="hidden"><text>PND</text><text>CLS</text></items><value><text>PND</text></value></field>
+</subform></template><xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><form><total>42</total><due>20261018</due><photo>GIF_DATA</photo><pin>s3cret</pin><verdict>REJ</verdict><field>bound elsewhere</field><memo>data memo</memo><signed>2026-10-18</signed></form></xfa:data></xfa:datasets></xdp:xdp>"#;
+    use base64::Engine;
+    let gif = base64::engine::general_purpose::STANDARD.encode(TINY_GIF);
+    let xdp = xdp.replace("GIF_DATA", &gif);
+    let form = layout_xml(&xdp).unwrap();
+    let shown: Vec<String> = form.pages.iter().flat_map(texts).collect();
+    assert!(shown.iter().any(|t| t.contains("42")), "the data's value is drawn: {shown:?}");
+    assert!(!shown.iter().any(|t| t.contains("placeholder")), "the default gives way to the data: {shown:?}");
+    assert!(shown.iter().any(|t| t.contains("10/18/2026")), "a date shows in its display pattern: {shown:?}");
+    assert!(shown.iter().any(|t| t.contains("fallback")), "with no data the default is drawn: {shown:?}");
+    assert!(!shown.iter().any(|t| t.contains(&gif[..8])), "an image field's data is a picture, not text: {shown:?}");
+    assert!(!shown.iter().any(|t| t.contains("s3cret")), "a password's data is not drawn in the clear: {shown:?}");
+    assert!(shown.iter().any(|t| t.contains("Rejected")), "a list shows the label its saved value names: {shown:?}");
+    assert!(!shown.iter().any(|t| t.contains("REJ")), "a list's saved value is not drawn as its label: {shown:?}");
+    // A nameless field is not bound, so it keeps its own text and not a named field's data.
+    assert!(shown.iter().any(|t| t.contains("static note")), "a nameless field shows its template text: {shown:?}");
+    assert_eq!(shown.iter().filter(|t| t.contains("bound elsewhere")).count(), 1, "only the named field shows its data: {shown:?}");
+    // A `match="none"` field is not bound either, though a data node has its name.
+    assert!(shown.iter().any(|t| t.contains("template memo")), "an unbound field shows its template text: {shown:?}");
+    assert!(!shown.iter().any(|t| t.contains("data memo")), "an unbound field does not draw same-named data: {shown:?}");
+    // The display picture (`<format>`) shows a date when the widget has no picture of its own.
+    assert!(shown.iter().any(|t| t.contains("October 18, 2026")), "a date shows in its display picture: {shown:?}");
+    // With no data, a list's template value is a saved value: it shows the label it names.
+    assert!(shown.iter().any(|t| t.contains("Pending review")), "a list's default shows its label: {shown:?}");
+    assert!(!shown.iter().any(|t| t.contains("PND")), "a list's default is not drawn as its saved value: {shown:?}");
+}
+
+/// An interactive `match="none"` field's widget still shows the same-named data, so it grows
+/// to hold those lines, not only the template's default.
+#[test]
+fn an_unbound_interactive_field_grows_to_hold_what_its_widget_shows() {
+    let height = |bind: &str| {
+        let xdp = format!(
+            r#"<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><template xmlns="http://www.xfa.org/schema/xfa-template/3.3/"><subform name="form" layout="tb"><pageSet><pageArea name="front"><contentArea x="0.5in" y="0.5in" w="7.5in" h="10in"/><medium short="8.5in" long="11in"/></pageArea></pageSet>
+ <field name="memo" w="2in"><ui><textEdit multiLine="1"/></ui><font typeface="Arial" size="10pt"/><value><text>one line</text></value>{bind}</field>
+</subform></template><xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data><form><memo>1&#10;2&#10;3&#10;4&#10;5&#10;6&#10;7&#10;8&#10;9</memo></form></xfa:data></xfa:datasets></xdp:xdp>"#
+        );
+        let form = layout_xml(&xdp).unwrap();
+        form.pages.iter().flat_map(widgets).find(|w| w.name == "memo").expect("the widget").rect.h
+    };
+    let (unbound, bound) = (height(r#"<bind match="none"/>"#), height(""));
+    assert!((unbound - bound).abs() < 0.01, "as tall as a bound field showing the same lines: {unbound} vs {bound}");
 }
 
 /// A SOM path names the template field its segment numbers count to, repeating rows included.
@@ -1756,8 +2140,8 @@ fn static_forms_read_their_values_from_the_datasets() {
     let doc = Document::open(Arc::new(static_shell("<form1><page1><name>Ada</name><agree>1</agree></page1></form1>"))).unwrap();
     assert!(!is_dynamic(&doc));
     let fields = vec![
-        FieldDatum { obj: patronuspdf_cos::ObjRef::new(8, 0), name: "form1[0].page1[0].name[0]".into(), data: FieldData::Text(String::new()) },
-        FieldDatum { obj: patronuspdf_cos::ObjRef::new(9, 0), name: "form1[0].page1[0].agree[0]".into(), data: FieldData::Check(false) },
+        FieldDatum { obj: pdfcraft_cos::ObjRef::new(8, 0), name: "form1[0].page1[0].name[0]".into(), data: FieldData::Text(String::new()) },
+        FieldDatum { obj: pdfcraft_cos::ObjRef::new(9, 0), name: "form1[0].page1[0].agree[0]".into(), data: FieldData::Check(false) },
     ];
     let values = read_values(&doc, &fields);
     assert_eq!(
@@ -1793,8 +2177,8 @@ fn nested_width_less_subforms_lay_out_in_polynomial_time() {
 /// The static fixture's two fields, holding `name` and `agree`.
 fn static_fields(name: &str, agree: bool) -> Vec<FieldDatum> {
     vec![
-        FieldDatum { obj: patronuspdf_cos::ObjRef::new(8, 0), name: "form1[0].page1[0].name[0]".into(), data: FieldData::Text(name.into()) },
-        FieldDatum { obj: patronuspdf_cos::ObjRef::new(9, 0), name: "form1[0].page1[0].agree[0]".into(), data: FieldData::Check(agree) },
+        FieldDatum { obj: pdfcraft_cos::ObjRef::new(8, 0), name: "form1[0].page1[0].name[0]".into(), data: FieldData::Text(name.into()) },
+        FieldDatum { obj: pdfcraft_cos::ObjRef::new(9, 0), name: "form1[0].page1[0].agree[0]".into(), data: FieldData::Check(agree) },
     ]
 }
 
@@ -1877,8 +2261,8 @@ fn utf16_packets_are_read_and_written_back_as_utf16() {
     for (encoding, bom) in [(Encoding::Utf16Le { bom: true }, &[0xFF, 0xFE][..]), (Encoding::Utf16Be { bom: true }, &[0xFE, 0xFF][..])] {
         let mut doc16 = doc.clone();
         doc16.set(
-            patronuspdf_cos::ObjRef::new(5, 0),
-            Object::Stream(patronuspdf_cos::Stream::flate(patronuspdf_cos::Dict::new(), &encode_packet(&text, encoding))),
+            pdfcraft_cos::ObjRef::new(5, 0),
+            Object::Stream(pdfcraft_cos::Stream::flate(pdfcraft_cos::Dict::new(), &encode_packet(&text, encoding))),
         );
         // Read exactly, not as mojibake.
         let values = read_values(&doc16, &static_fields("", false));
@@ -1893,7 +2277,7 @@ fn utf16_packets_are_read_and_written_back_as_utf16() {
     }
     // A packet in neither UTF-8 nor UTF-16 (Latin-1 here) is left alone, and that is reported.
     let latin1: Vec<u8> = text.replace("Zoë 日本", "Zo\u{eb}").chars().map(|c| c as u32 as u8).collect();
-    doc.set(patronuspdf_cos::ObjRef::new(5, 0), Object::Stream(patronuspdf_cos::Stream::flate(patronuspdf_cos::Dict::new(), &latin1)));
+    doc.set(pdfcraft_cos::ObjRef::new(5, 0), Object::Stream(pdfcraft_cos::Stream::flate(pdfcraft_cos::Dict::new(), &latin1)));
     let w = write_datasets(&mut doc, &static_fields("x", true)).unwrap();
     assert!(!w.written && !w.warnings.is_empty(), "{w:?}");
     assert_eq!(xfa_bytes(&doc), latin1);
@@ -1911,7 +2295,7 @@ fn huge_som_indices_are_capped_not_built() {
     let start = std::time::Instant::now();
     let fields: Vec<FieldDatum> = (0..300)
         .map(|i| FieldDatum {
-            obj: patronuspdf_cos::ObjRef::new(1000 + i, 0),
+            obj: pdfcraft_cos::ObjRef::new(1000 + i, 0),
             name: format!("form1[0].a[{}].b[99999].c[99999].d[{i}]", 9_000 + i),
             data: FieldData::Text("v".into()),
         })
@@ -1929,7 +2313,7 @@ fn huge_som_indices_are_capped_not_built() {
     // And a moderate index still works.
     let mut doc = Document::open(Arc::new(static_shell("<form1><row><v>1</v></row></form1>"))).unwrap();
     let row = |i: usize| FieldDatum {
-        obj: patronuspdf_cos::ObjRef::new(500, 0),
+        obj: pdfcraft_cos::ObjRef::new(500, 0),
         name: format!("form1[0].row[{i}].v[0]"),
         data: FieldData::Text(i.to_string()),
     };
@@ -2063,14 +2447,18 @@ fn data_instances_are_added_and_removed_in_the_packet() {
     // Remove the second row: the third's value moves up.
     let mut second = parent.clone();
     second.push(("row".into(), 1));
-    assert!(remove_data_instance(&mut doc, &second).unwrap().written);
+    let removal = remove_data_instance(&mut doc, &second).unwrap();
+    assert!(removal.written);
+    assert_eq!(removal.removed, [second]);
     let data = crate::script::data_of(&doc).unwrap();
     assert_eq!(data.count(&parent, "row"), 3);
     assert_eq!(data.text_at(&p), None, "the row holding 42 is gone");
     // Removing what isn't there is nothing.
     let mut tenth = parent.clone();
     tenth.push(("row".into(), 9));
-    assert!(!remove_data_instance(&mut doc, &tenth).unwrap().written);
+    let skipped = remove_data_instance(&mut doc, &tenth).unwrap();
+    assert!(!skipped.written);
+    assert!(skipped.removed.is_empty());
     // The layout follows the data: three rows of fields.
     let (tpl, _) = parse(&scripted_template()).unwrap();
     rerender(&mut doc, &tpl).unwrap();
@@ -2172,7 +2560,7 @@ fn script_buttons_carry_no_javascript_action_for_other_viewers() {
 }
 
 /// The generated fields' dictionaries by name (top-level fields only).
-fn top_fields(doc: &Document) -> Vec<(String, patronuspdf_cos::Dict)> {
+fn top_fields(doc: &Document) -> Vec<(String, pdfcraft_cos::Dict)> {
     let root = doc.root().unwrap();
     let catalog = doc.get(root);
     let acro = doc.resolve(catalog.as_dict().unwrap().get(b"AcroForm").unwrap());
@@ -2242,7 +2630,7 @@ fn assert_choice_fields_and_picture_streams() {
     assert_eq!(report.fields, 7, "country, langs, other, pin, sign, photo, summary");
     let bytes = write_incremental(&doc, &SaveOptions::default()).unwrap();
     let doc = Document::open(Arc::new(bytes)).unwrap();
-    let fields = patronuspdf_forms_free_fields(&doc);
+    let fields = pdfcraft_forms_free_fields(&doc);
     let field = |n: &str| fields.iter().find(|(name, _)| name == n).map(|(_, d)| d.clone()).unwrap_or_else(|| panic!("no field {n}"));
     let country = field("country");
     assert_eq!(country.name(b"FT"), Some(b"Ch".as_slice()));
@@ -2265,10 +2653,10 @@ fn assert_choice_fields_and_picture_streams() {
     let named = full_names(&doc);
     let sign = named.iter().find(|(name, _)| name == "form[0].page1[0].sign[0]").map(|(_, d)| d).expect("named by its SOM path");
     assert_eq!(sign.name(b"FT"), Some(b"Sig".as_slice()));
-    let streams: Vec<patronuspdf_cos::Stream> = doc
+    let streams: Vec<pdfcraft_cos::Stream> = doc
         .object_numbers()
         .into_iter()
-        .filter_map(|n| if let Object::Stream(st) = &*doc.get(patronuspdf_cos::ObjRef { num: n, generation: 0 }) { Some(st.clone()) } else { None })
+        .filter_map(|n| if let Object::Stream(st) = &*doc.get(pdfcraft_cos::ObjRef { num: n, generation: 0 }) { Some(st.clone()) } else { None })
         .filter(|s| s.dict.name(b"Subtype") == Some(b"Image"))
         .collect();
     assert_eq!(streams.len(), 3, "the PNG, its soft mask, the GIF");
@@ -2282,7 +2670,7 @@ fn assert_choice_fields_and_picture_streams() {
 }
 
 /// The terminal field dictionaries by name (one level: this fixture has no hierarchy).
-fn patronuspdf_forms_free_fields(doc: &Document) -> Vec<(String, patronuspdf_cos::Dict)> {
+fn pdfcraft_forms_free_fields(doc: &Document) -> Vec<(String, pdfcraft_cos::Dict)> {
     let root = doc.get(doc.root().unwrap());
     let acro = doc.resolve(root.as_dict().unwrap().get(b"AcroForm").unwrap());
     let fields = doc.resolve(acro.as_dict().unwrap().get(b"Fields").unwrap()).as_array().unwrap().clone();
@@ -2309,7 +2697,7 @@ fn choice_values_come_from_the_data_as_saved_values_and_several_for_lists() {
     render_into(&mut doc).unwrap();
     let bytes = write_incremental(&doc, &SaveOptions::default()).unwrap();
     let doc = Document::open(Arc::new(bytes)).unwrap();
-    let fields = patronuspdf_forms_free_fields(&doc);
+    let fields = pdfcraft_forms_free_fields(&doc);
     let langs = &fields.iter().find(|(n, _)| n == "langs").unwrap().1;
     let v = doc.resolve(langs.get(b"V").unwrap()).as_array().unwrap().clone();
     assert_eq!(v.iter().map(|s| s.as_string().unwrap().to_text()).collect::<Vec<_>>(), vec!["English", "Spanish"]);
@@ -2389,7 +2777,7 @@ fn choice_values_are_saved_values_first_deduplicated_and_defaults_are_saved_valu
     let mut doc = Document::open(Arc::new(shell(&tpl))).unwrap();
     render_into(&mut doc).unwrap();
     let doc = Document::open(Arc::new(write_incremental(&doc, &SaveOptions::default()).unwrap())).unwrap();
-    let fields = patronuspdf_forms_free_fields(&doc);
+    let fields = pdfcraft_forms_free_fields(&doc);
     let langs = &fields.iter().find(|(n, _)| n == "langs").unwrap().1;
     let i = doc.resolve(langs.get(b"I").unwrap()).as_array().unwrap().clone();
     assert_eq!(i.iter().map(|o| o.as_int().unwrap()).collect::<Vec<_>>(), vec![0, 2]);
@@ -2426,7 +2814,7 @@ fn pictures_are_embedded_once_across_relayouts_and_bad_data_pictures_are_reporte
         .object_numbers()
         .into_iter()
         .filter(
-            |n| matches!(&*doc.get(patronuspdf_cos::ObjRef { num: *n, generation: 0 }), Object::Stream(s) if s.dict.name(b"Subtype") == Some(b"Image")),
+            |n| matches!(&*doc.get(pdfcraft_cos::ObjRef { num: *n, generation: 0 }), Object::Stream(s) if s.dict.name(b"Subtype") == Some(b"Image")),
         )
         .count();
     assert_eq!(images, 3, "the PNG, its soft mask and the GIF, however many times the form was laid out");
@@ -2579,7 +2967,7 @@ fn bmp_and_tiff_pictures_are_decoded_and_drawn() {
         assert!(!report.warnings.iter().any(|w| w.contains("left out")), "{declared}: {:?}", report.warnings);
         let samples: Vec<u8> = if declared.contains("bmp") { vec![255, 0, 0, 0, 0, 255] } else { vec![0x12, 0x34, 0x56] };
         let drawn = doc.object_numbers().into_iter().any(|n| {
-            matches!(&*doc.get(patronuspdf_cos::ObjRef { num: n, generation: 0 }), Object::Stream(st)
+            matches!(&*doc.get(pdfcraft_cos::ObjRef { num: n, generation: 0 }), Object::Stream(st)
                 if st.dict.name(b"Subtype") == Some(b"Image") && st.decoded().ok().as_ref() == Some(&samples))
         });
         assert!(drawn, "{declared}: its pixels are an image XObject");
@@ -2654,7 +3042,7 @@ fn positioned(body: &str) -> Vec<Item> {
 #[test]
 fn a_label_without_a_width_is_as_wide_as_its_text() {
     const TEXT: &str = "PERSONNEL ONLY: from date (YYYYMMDD):";
-    let natural = patronuspdf_fonts::helvetica_width(TEXT, 8.0);
+    let natural = pdfcraft_fonts::helvetica_width(TEXT, 8.0);
     // Right-aligned, with a minimum narrower than the text: the box is as wide as the text and
     // starts where it is placed, so the text does too (not at the far right of the subform).
     let items = positioned(&format!(
@@ -2703,7 +3091,7 @@ fn a_button_without_a_width_is_as_wide_as_its_caption() {
         r#"<field name="help" x="1in" y="0" minW="40pt" minH="12pt"><ui><button/></ui><caption><value><text>{caption}</text></value><font typeface="Arial" size="8pt"/></caption></field>"#
     ));
     let button = items.iter().find_map(|i| if let Item::Widget(w) = i { Some(w) } else { None }).expect("the button");
-    let natural = patronuspdf_fonts::helvetica_width(caption, 8.0);
+    let natural = pdfcraft_fonts::helvetica_width(caption, 8.0);
     assert!(button.rect.w >= natural && button.rect.w < natural + 10.0, "{} for a caption of {natural}", button.rect.w);
     // A minimum wider than the caption wins.
     let items = positioned(
@@ -2748,10 +3136,10 @@ fn a_buttons_box_is_the_whole_field_whatever_its_margins() {
 /// body page (and listed a copy of its fields per page).
 #[test]
 fn page_area_without_occur_serves_every_body_page() {
+    // The first section has no break: a startNew break there would open a blank first page.
     let section = |n: u32| {
-        format!(
-            r#"<subform name="s{n}" layout="tb"><breakBefore targetType="pageArea" startNew="1"/><field name="f{n}" w="2in" h="0.3in"><ui><textEdit/></ui></field></subform>"#
-        )
+        let brk = if n == 1 { "" } else { r#"<breakBefore targetType="pageArea" startNew="1"/>"# };
+        format!(r#"<subform name="s{n}" layout="tb">{brk}<field name="f{n}" w="2in" h="0.3in"><ui><textEdit/></ui></field></subform>"#)
     };
     let xdp = format!(
         r##"<?xml version="1.0" encoding="UTF-8"?>
@@ -2788,10 +3176,10 @@ fn page_master_content_repeated_on_each_page_has_its_own_som_index() {
     // One page area (no occur limit) serves three body pages and carries a field in its own
     // master content. Each page's copy of that field gets the page area's instance index, so the
     // three do not share one SOM path (and one data node).
+    // The first section has no break: a startNew break there would open a blank first page.
     let section = |n: u32| {
-        format!(
-            r#"<subform name="s{n}" layout="tb"><breakBefore targetType="pageArea" startNew="1"/><field name="f{n}" w="2in" h="0.3in"><ui><textEdit/></ui></field></subform>"#
-        )
+        let brk = if n == 1 { "" } else { r#"<breakBefore targetType="pageArea" startNew="1"/>"# };
+        format!(r#"<subform name="s{n}" layout="tb">{brk}<field name="f{n}" w="2in" h="0.3in"><ui><textEdit/></ui></field></subform>"#)
     };
     let xdp = format!(
         r##"<?xml version="1.0" encoding="UTF-8"?>
@@ -3940,6 +4328,163 @@ fn a_zero_caption_reserve_sizes_the_caption_as_none_does() {
     assert!((x_of("withZero") - x_of("without")).abs() < 0.01, "as without a reserve: {} {}", x_of("withZero"), x_of("without"));
 }
 
+/// A date field is shown through its display picture and typed in its edit picture's pattern: its
+/// format action takes the display picture's letters (weekday and month names included), its
+/// keystroke action the edit picture's; without a display picture both take the edit pattern.
+#[test]
+fn date_fields_are_shown_through_their_display_picture() {
+    let xdp = r##"<?xml version="1.0" encoding="UTF-8"?>
+<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">
+<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+<subform name="form" layout="tb">
+ <pageSet><pageArea name="page"><contentArea x="0.5in" y="0.5in" w="7.5in" h="10in"/><medium short="8.5in" long="11in"/></pageArea></pageSet>
+ <field name="plain" w="2in" h="0.3in"><ui><dateTimeEdit/></ui><value><date/></value><format><picture>date{YYYYMMDD}</picture></format></field>
+ <field name="long" w="3in" h="0.3in"><ui><dateTimeEdit/></ui><value><date/></value><format><picture>date{EEEE, MMMM D, YYYY}</picture></format></field>
+ <field name="both" w="2in" h="0.3in"><ui><dateTimeEdit/><picture>date{YYYYMMDD}|date{DDMMMYY}</picture></ui><value><date/></value><format><picture>date{YYYYMMMDD}</picture></format></field>
+ <field name="none" w="2in" h="0.3in"><ui><dateTimeEdit/><picture>date{DD/MM/YYYY}</picture></ui><value><date/></value></field>
+</subform>
+</template>
+</xdp:xdp>
+"##;
+    let form = layout_xml(xdp).unwrap();
+    let w = widgets(&form.pages[0]);
+    let shown = |n: &str| w.iter().find(|w| w.name == n).unwrap().display_date.clone();
+    assert_eq!(shown("plain").as_deref(), Some("yyyymmdd"));
+    assert_eq!(shown("long").as_deref(), Some("dddd, mmmm d, yyyy"));
+    assert_eq!(shown("both").as_deref(), Some("yyyymmmdd"));
+    assert_eq!(shown("none"), None);
+    let mut doc = Document::open(Arc::new(shell(xdp))).unwrap();
+    render_into(&mut doc).unwrap();
+    let fields = pdfcraft_forms_free_fields(&doc);
+    let action = |n: &str, k: &[u8]| {
+        let d = fields.iter().find(|(name, _)| name == n).map(|(_, d)| d.clone()).unwrap();
+        let aa = doc.resolve(d.get(b"AA").unwrap()).as_dict().unwrap().clone();
+        let a = doc.resolve(aa.get(k).unwrap()).as_dict().unwrap().clone();
+        doc.resolve(a.get(b"JS").unwrap()).as_string().unwrap().to_text()
+    };
+    assert_eq!(action("plain", b"F"), r#"AFDate_FormatEx("yyyymmdd");"#);
+    assert_eq!(action("plain", b"K"), r#"AFDate_KeystrokeEx("yyyy-mm-dd");"#, "typed in the default edit pattern");
+    assert_eq!(action("long", b"F"), r#"AFDate_FormatEx("dddd, mmmm d, yyyy");"#);
+    assert_eq!(
+        (action("both", b"F"), action("both", b"K")),
+        (r#"AFDate_FormatEx("yyyymmmdd");"#.to_string(), r#"AFDate_KeystrokeEx("yyyymmdd");"#.to_string())
+    );
+    assert_eq!(action("none", b"F"), r#"AFDate_FormatEx("dd/mm/yyyy");"#);
+}
+
+/// A date field with a format action but no keystroke action (as another tool may lay one out)
+/// keeps its data in the format action's pattern: the date it shows is written to the datasets as
+/// ISO and read back in that pattern, rather than kept as text.
+#[test]
+fn a_date_field_without_a_keystroke_action_keeps_its_data_in_the_format_pattern() {
+    let xdp = r##"<?xml version="1.0" encoding="UTF-8"?>
+<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">
+<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+<subform name="form" layout="tb">
+ <pageSet><pageArea name="page"><contentArea x="0.5in" y="0.5in" w="7.5in" h="10in"/><medium short="8.5in" long="11in"/></pageArea></pageSet>
+ <field name="when" w="2in" h="0.3in"><ui><dateTimeEdit/><picture>date{DD/MM/YYYY}</picture></ui><value><date/></value></field>
+</subform>
+</template>
+</xdp:xdp>
+"##;
+    let mut doc = Document::open(Arc::new(shell(xdp))).unwrap();
+    render_into(&mut doc).unwrap();
+    let mut fields = field_data(&doc);
+    let when = fields.iter().find(|f| f.name == "when").map(|f| f.obj).unwrap();
+    doc.update_dict(when, |d| {
+        let Some(Object::Dict(aa)) = d.get_mut(b"AA") else { panic!("the layout gives a date field its actions") };
+        assert!(aa.remove(b"K").is_some(), "a keystroke action to take away");
+        assert!(aa.get(b"F").is_some(), "the format action stays");
+    })
+    .unwrap();
+    for f in &mut fields {
+        if f.name == "when" {
+            f.data = FieldData::Text("18/10/2016".into());
+        }
+    }
+    let w = write_datasets(&mut doc, &fields).unwrap();
+    assert!(w.written && w.warnings.is_empty(), "{w:?}");
+    let p = read_packets(&doc).unwrap().unwrap();
+    let data = parse_datasets(&p.xdp).unwrap();
+    assert_eq!(data.text_at(&som_to_path("form[0].when[0]")), Some("2016-10-18"));
+    let values = read_values(&doc, &fields);
+    assert!(values.contains(&("when".to_string(), FieldData::Text("18/10/2016".into()))), "{values:?}");
+}
+
+/// Taking the XFA out makes each date field one a static form keeps working: held and typed as
+/// it shows, as another viewer checks typing against the keystroke pattern but reads the value
+/// again in the format's. Its keystroke takes the format's pattern and its value (held in the
+/// edit pattern) is written in it; the report counts the fields changed.
+#[test]
+fn taking_the_xfa_out_types_dates_as_they_show() {
+    use crate::pdf::strip;
+    let xdp = r##"<?xml version="1.0" encoding="UTF-8"?>
+<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">
+<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+<subform name="form" layout="tb">
+ <pageSet><pageArea name="page"><contentArea x="0.5in" y="0.5in" w="7.5in" h="10in"/><medium short="8.5in" long="11in"/></pageArea></pageSet>
+ <field name="dayFirst" w="2in" h="0.3in"><ui><dateTimeEdit/><picture>date{DD/MM/YYYY}</picture></ui><value><date>2016-10-18</date></value><format><picture>date{MM/DD/YYYY}</picture></format></field>
+ <field name="same" w="2in" h="0.3in"><ui><dateTimeEdit/><picture>date{DD/MM/YYYY}</picture></ui><value><date>2016-10-18</date></value></field>
+</subform>
+</template>
+</xdp:xdp>
+"##;
+    let mut doc = Document::open(Arc::new(shell(xdp))).unwrap();
+    render_into(&mut doc).unwrap();
+    let r = strip(&mut doc).unwrap();
+    assert_eq!(r.date_fields, 1, "{r:?}");
+    assert!(r.notes().iter().any(|n| n.contains("1 date field(s)")), "{:?}", r.notes());
+    let fields = pdfcraft_forms_free_fields(&doc);
+    let field = |n: &str| fields.iter().find(|(name, _)| name == n).map(|(_, d)| d.clone()).unwrap();
+    let action = |n: &str, k: &[u8]| {
+        let aa = doc.resolve(field(n).get(b"AA").unwrap()).as_dict().unwrap().clone();
+        let a = doc.resolve(aa.get(k).unwrap()).as_dict().unwrap().clone();
+        doc.resolve(a.get(b"JS").unwrap()).as_string().unwrap().to_text()
+    };
+    let value = |n: &str| doc.resolve(field(n).get(b"V").unwrap()).as_string().unwrap().to_text();
+    assert_eq!(action("dayFirst", b"K"), r#"AFDate_KeystrokeEx("mm/dd/yyyy");"#);
+    assert_eq!(action("dayFirst", b"F"), r#"AFDate_FormatEx("mm/dd/yyyy");"#);
+    assert_eq!(value("dayFirst"), "10/18/2016");
+    assert!(!field("dayFirst").contains(DATE_KEY), "the private mark goes as before");
+    // Typed and shown alike: the layout already holds its value in that pattern.
+    assert_eq!((action("same", b"K"), value("same")), (r#"AFDate_KeystrokeEx("dd/mm/yyyy");"#.to_string(), "18/10/2016".to_string()));
+}
+
+/// A template's default date is canonical: ISO (`2016-10-11`, October 11) or its basic form. The
+/// layout holds it in the field's edit pattern, as it holds the data's dates and typed ones, so
+/// an edit pattern laid out like ISO with day and month swapped (`yyyy-dd-mm`) doesn't read it
+/// as November 10, before or after the XFA is taken out.
+#[test]
+fn template_default_dates_are_held_in_the_edit_pattern() {
+    use crate::pdf::strip;
+    let xdp = r##"<?xml version="1.0" encoding="UTF-8"?>
+<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">
+<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+<subform name="form" layout="tb">
+ <pageSet><pageArea name="page"><contentArea x="0.5in" y="0.5in" w="7.5in" h="10in"/><medium short="8.5in" long="11in"/></pageArea></pageSet>
+ <field name="swapped" w="2in" h="0.3in"><ui><dateTimeEdit/><picture>date{YYYY-DD-MM}</picture></ui><value><date>2016-10-11</date></value><format><picture>date{MM/DD/YYYY}</picture></format></field>
+ <field name="basic" w="2in" h="0.3in"><ui><dateTimeEdit/><picture>date{DD/MM/YYYY}</picture></ui><value><date>20161011</date></value></field>
+</subform>
+</template>
+</xdp:xdp>
+"##;
+    let form = layout_xml(xdp).unwrap();
+    let w = widgets(&form.pages[0]);
+    let held = |n: &str| w.iter().find(|w| w.name == n).unwrap().value.clone();
+    assert_eq!(held("swapped").as_deref(), Some("2016-11-10"), "October 11 in yyyy-dd-mm");
+    assert_eq!(held("basic").as_deref(), Some("11/10/2016"));
+    let mut doc = Document::open(Arc::new(shell(xdp))).unwrap();
+    render_into(&mut doc).unwrap();
+    strip(&mut doc).unwrap();
+    let fields = pdfcraft_forms_free_fields(&doc);
+    let value = |n: &str, key: &[u8]| {
+        let d = fields.iter().find(|(name, _)| name == n).map(|(_, d)| d.clone()).unwrap();
+        doc.resolve(d.get(key).unwrap()).as_string().unwrap().to_text()
+    };
+    assert_eq!(value("swapped", b"V"), "10/11/2016", "still October 11 once static");
+    assert_eq!(value("swapped", b"DV"), "10/11/2016", "and so is its default");
+}
+
 /// The terminal fields by full name, down the field tree.
 fn full_names(doc: &Document) -> Vec<(String, Dict)> {
     let root = doc.get(doc.root().unwrap());
@@ -3993,7 +4538,7 @@ fn signature_fields_are_named_by_their_som_path() {
     assert_eq!(report.fields, 4, "name and the three signature fields");
     let doc = Document::open(Arc::new(write_incremental(&doc, &SaveOptions::default()).unwrap())).unwrap();
     let check = |doc: &Document| {
-        let top: Vec<String> = patronuspdf_forms_free_fields(doc).into_iter().map(|(name, _)| name).collect();
+        let top: Vec<String> = pdfcraft_forms_free_fields(doc).into_iter().map(|(name, _)| name).collect();
         assert_eq!(top.iter().filter(|n| *n == "form[0]").count(), 1, "one field for the root subform: {top:?}");
         assert!(top.iter().any(|n| n == "name"), "other fields keep their names: {top:?}");
         let named = full_names(doc);
@@ -4021,16 +4566,16 @@ fn signature_fields_are_named_by_their_som_path() {
     strip(&mut doc).unwrap();
     let named = full_names(&doc);
     assert!(named.iter().any(|(name, _)| name == "form[0].end[0].last[0]"), "{named:?}");
-    let top = patronuspdf_forms_free_fields(&doc);
+    let top = pdfcraft_forms_free_fields(&doc);
     let node = top.iter().find(|(name, _)| name == "form[0]").map(|(_, d)| d.clone()).expect("the root subform's field");
     assert!(!node.contains(NODE_KEY));
 }
 
 /// The terminal field named `full`, down the field tree.
-fn field_ref(doc: &Document, full: &str) -> Option<patronuspdf_cos::ObjRef> {
+fn field_ref(doc: &Document, full: &str) -> Option<pdfcraft_cos::ObjRef> {
     let root = doc.get(doc.root()?);
     let acro = doc.resolve(root.as_dict()?.get(b"AcroForm")?);
-    let mut todo: Vec<(patronuspdf_cos::ObjRef, String)> =
+    let mut todo: Vec<(pdfcraft_cos::ObjRef, String)> =
         doc.resolve(acro.as_dict()?.get(b"Fields")?).as_array()?.iter().filter_map(Object::as_ref).map(|r| (r, String::new())).collect();
     while let Some((r, prefix)) = todo.pop() {
         let d = doc.get(r).as_dict()?.clone();
@@ -4058,7 +4603,7 @@ fn a_signature_on_a_laid_out_box_survives_a_new_layout() {
     let mut sig = Dict::new();
     sig.set(b"Type".to_vec(), Object::name("Sig"));
     let sig = doc.add(Object::Dict(sig));
-    let picture = doc.add(Object::Stream(patronuspdf_cos::Stream::from_raw(Dict::new(), b"0 0 1 rg 0 0 10 10 re f".to_vec())));
+    let picture = doc.add(Object::Stream(pdfcraft_cos::Stream::from_raw(Dict::new(), b"0 0 1 rg 0 0 10 10 re f".to_vec())));
     doc.update_dict(old, |d| {
         d.set(b"V".to_vec(), Object::Ref(sig));
         let mut ap = Dict::new();
@@ -4077,7 +4622,7 @@ fn a_signature_on_a_laid_out_box_survives_a_new_layout() {
     assert!(matches!(&*doc.get(picture), Object::Stream(_)), "which is still in the file");
     assert!(matches!(&*doc.get(sig), Object::Dict(_)), "as is the signature");
     assert_eq!(d.int(b"Ff").unwrap_or(0) & 1, 1, "a signed box is not signed again");
-    let top = patronuspdf_forms_free_fields(&doc);
+    let top = pdfcraft_forms_free_fields(&doc);
     assert_eq!(top.iter().filter(|(name, _)| name == "form[0]").count(), 1, "the old fields are gone");
 }
 
@@ -4096,7 +4641,7 @@ fn a_signed_box_in_the_root_subform_keeps_its_picture_through_a_new_layout() {
     let som = "form[0].sign[0]";
     let old = field_ref(&doc, som).expect("the box");
     let sig = doc.add(Object::Dict(Dict::new()));
-    let picture = doc.add(Object::Stream(patronuspdf_cos::Stream::from_raw(Dict::new(), b"0 0 1 rg 0 0 10 10 re f".to_vec())));
+    let picture = doc.add(Object::Stream(pdfcraft_cos::Stream::from_raw(Dict::new(), b"0 0 1 rg 0 0 10 10 re f".to_vec())));
     doc.update_dict(old, |d| {
         d.set(b"V".to_vec(), Object::Ref(sig));
         let mut ap = Dict::new();
@@ -4136,7 +4681,7 @@ fn a_signature_field_does_not_repeat_a_name_another_field_has() {
         );
         let mut doc = Document::open(Arc::new(shell(&xdp))).unwrap();
         render_into(&mut doc).unwrap();
-        let mut top: Vec<String> = patronuspdf_forms_free_fields(&doc).into_iter().map(|(name, _)| name).collect();
+        let mut top: Vec<String> = pdfcraft_forms_free_fields(&doc).into_iter().map(|(name, _)| name).collect();
         assert!(top.iter().any(|n| n == "sign"), "the box keeps its own name: {top:?}");
         top.sort();
         let len = top.len();
@@ -4174,6 +4719,52 @@ fn a_caption_without_a_font_of_its_own_takes_its_fields() {
             ("plain:".to_string(), crate::text::Family::Helvetica, 8.0),
             ("own:".to_string(), crate::text::Family::Times, 11.0),
             ("sized:".to_string(), crate::text::Family::Helvetica, 12.0)
+        ]
+    );
+}
+
+/// A caption with a `<font>` of its own that names no colour (no `<fill>`, or one with no
+/// `<color value>`) is drawn black, not in its field's colour (XFA 3.3, the fill element:
+/// without a fill, text "is drawn with a solid black fill").
+/// The field's value is blue, as on forms where Designer colours entered values; the caption
+/// names only a typeface, as those forms' labels do. A caption without a font keeps the field's
+/// colour, one whose font has a fill keeps that, and a check box's caption follows the same
+/// rule as a text field's.
+#[test]
+fn a_caption_font_without_a_fill_draws_black_not_in_its_fields_colour() {
+    let blue = r#"<font typeface="Arial" size="8pt"><fill><color value="0,0,255"/></fill></font>"#;
+    let field = |name: &str, ui: &str, caption_font: &str| {
+        format!(
+            r#"<field name="{name}" w="5in" h="0.4in"><ui>{ui}</ui>{blue}<caption reserve="2in">{caption_font}<value><text>{name}:</text></value></caption></field>"#
+        )
+    };
+    let own = r#"<font typeface="Arial"/>"#;
+    let body = format!(
+        r#"<subform name="body" layout="tb" w="7.5in">{}{}{}{}{}{}</subform>"#,
+        field("own", "<textEdit/>", own),
+        field("filled", "<textEdit/>", r#"<font typeface="Arial"><fill><color value="255,0,0"/></fill></font>"#),
+        field("linear", "<textEdit/>", r#"<font typeface="Arial"><fill><linear/></fill></font>"#),
+        field("bare", "<textEdit/>", r#"<font typeface="Arial"><fill><color/></fill></font>"#),
+        field("none", "<textEdit/>", ""),
+        field("box", "<checkButton/>", own),
+    );
+    let form = layout_xml(&one_area_form(r#"layout="tb""#, &body)).unwrap();
+    let colours: Vec<(String, [f64; 3])> = form.pages[0]
+        .items
+        .iter()
+        .filter_map(|i| if let Item::Text(s) = i { Some((s.text.clone(), s.face.color)) } else { None })
+        .filter(|(t, _)| t.ends_with(':'))
+        .collect();
+    let black = [0.0, 0.0, 0.0];
+    assert_eq!(
+        colours,
+        [
+            ("own:".to_string(), black),
+            ("filled:".to_string(), [1.0, 0.0, 0.0]),
+            ("linear:".to_string(), black),
+            ("bare:".to_string(), black),
+            ("none:".to_string(), [0.0, 0.0, 1.0]),
+            ("box:".to_string(), black)
         ]
     );
 }
@@ -4389,7 +4980,7 @@ fn data_exports_as_datasets_xml_or_an_xdp_and_imports_from_any_of_them() {
         // Laid out again, the form shows the imported value.
         let (t, _) = parse(&with_desc).unwrap();
         rerender(&mut doc, &t).unwrap();
-        let fields = patronuspdf_forms_free_fields(&doc);
+        let fields = pdfcraft_forms_free_fields(&doc);
         let c = &fields.iter().find(|(n, _)| n == "country").unwrap().1;
         assert_eq!(c.get(b"V").and_then(|v| v.as_string()).map(|s| s.to_text()).as_deref(), Some("CA"), "{file}");
     }
@@ -4423,6 +5014,48 @@ fn data_exports_as_datasets_xml_or_an_xdp_and_imports_from_any_of_them() {
     assert_eq!(crate::data_of(&doc).unwrap().text_at(&som_to_path("form[0].page1[0].country[0]")), Some("FR"));
 }
 
+#[test]
+fn bare_namespaced_data_imports_by_its_local_root_name() {
+    use crate::data::{export_data, import_data, parse_data_file};
+    const NS: &str = "urn:example:invoice";
+    for incoming in [
+        r#"<inv:form xmlns:inv="urn:example:invoice"><inv:page1><inv:country>CA</inv:country></inv:page1></inv:form>"#,
+        r#"<form xmlns="urn:example:invoice"><page1><country>CA</country></page1></form>"#,
+    ] {
+        let template = fields_template("<form><page1><country>JP</country></page1></form>");
+        let mut doc = Document::open(Arc::new(shell(&template))).unwrap();
+        render_into(&mut doc).unwrap();
+        import_data(&mut doc, incoming, Some("form"), None).unwrap();
+        let (tpl, _) = parse(&template).unwrap();
+        rerender(&mut doc, &tpl).unwrap();
+        let (_, country) = pdfcraft_forms_free_fields(&doc).into_iter().find(|(name, _)| name == "country").unwrap();
+        assert_eq!(country.get(b"V").and_then(|v| v.as_string()).map(|s| s.to_text()).as_deref(), Some("CA"));
+        crate::write_data_value(&mut doc, &som_to_path("form[0].page1[0].country[0]"), "MX").unwrap();
+        // Namespace URI and local name survive import, an edit and export, regardless of prefix.
+        let exported = export_data(&doc, false, "invoice.pdf").unwrap();
+        let nodes = parse_data_file(&exported, Some("form")).unwrap();
+        let root = &nodes[0];
+        let page = &root.children[0];
+        let country = &page.children[0];
+        for (node, name) in [(root, "form"), (page, "page1"), (country, "country")] {
+            assert_eq!(node.ns.as_deref(), Some(NS));
+            assert_eq!(node.name, name);
+        }
+        assert_eq!(country.text, "MX");
+        assert!(parse_data_file(incoming, Some("another")).is_err());
+        assert!(parse_data_file(incoming, None).is_err());
+    }
+}
+
+#[test]
+fn a_foreign_xdp_local_name_is_bare_data_only_when_it_matches_the_form() {
+    let input = r#"<d:xdp xmlns:d="urn:example:data"><datasets><data><wrong/></data></datasets></d:xdp>"#;
+    let nodes = crate::parse_data_file(input, Some("xdp")).unwrap();
+    assert_eq!(nodes[0].name, "xdp");
+    assert_eq!(nodes[0].ns.as_deref(), Some("urn:example:data"));
+    assert!(crate::parse_data_file(input, Some("form")).is_err());
+}
+
 const XFA_NS: &str = "http://www.xfa.org/schema/xfa-data/1.0/";
 
 #[test]
@@ -4454,7 +5087,7 @@ fn a_picture_chosen_for_an_image_field_is_kept_in_the_data_with_its_content_type
     // The image field is a push button marked as one, with no action and nothing drawn.
     let bytes = write_incremental(&doc, &SaveOptions::default()).unwrap();
     let doc = Document::open(Arc::new(bytes)).unwrap();
-    let fields = patronuspdf_forms_free_fields(&doc);
+    let fields = pdfcraft_forms_free_fields(&doc);
     let photo = &fields.iter().find(|(n, _)| n == "photo").unwrap().1;
     assert_eq!(photo.name(b"FT"), Some(b"Btn".as_slice()));
     assert_eq!(photo.int(b"Ff"), Some(1 << 16));
@@ -4642,8 +5275,8 @@ fn assert_stripping_leaves_ordinary_document() {
     assert!(crate::read_packets(&doc).unwrap().is_some());
     // Reader usage rights on the catalog go too (changing the form voids them).
     let root = doc.root().unwrap();
-    let mut ur = patronuspdf_cos::Dict::new();
-    ur.set(b"UR3".to_vec(), Object::Dict(patronuspdf_cos::Dict::new()));
+    let mut ur = pdfcraft_cos::Dict::new();
+    ur.set(b"UR3".to_vec(), Object::Dict(pdfcraft_cos::Dict::new()));
     doc.update_dict(root, |d| d.set(b"Perms".to_vec(), Object::Dict(ur))).unwrap();
     let r = strip(&mut doc).unwrap();
     assert!(doc.full_save_required());
@@ -4669,7 +5302,7 @@ fn assert_stripping_leaves_ordinary_document() {
     let acro = acro.as_dict().unwrap();
     assert!(!acro.contains(b"XFA") && !acro.contains(b"PCXfaLayout") && !acro.contains(b"PCXfaOverrides"));
     // The fields stay, with their values, and without the private keys.
-    let fields = patronuspdf_forms_free_fields(&doc);
+    let fields = pdfcraft_forms_free_fields(&doc);
     assert_eq!(fields.len(), 7);
     let country = &fields.iter().find(|(n, _)| n == "country").unwrap().1;
     assert_eq!(country.get(b"V").and_then(|v| v.as_string()).map(|s| s.to_text()).as_deref(), Some("JP"));
@@ -4708,18 +5341,18 @@ fn assert_stripping_handles_unbound_data_and_shared_field_tree() {
     render_into(&mut doc).unwrap();
     let root = doc.root().unwrap();
     let acro_ref = doc.get(root).as_dict().unwrap().get(b"AcroForm").and_then(Object::as_ref);
-    let fields: Vec<Object> = (0..2000).map(|_| Object::Ref(doc.add(Object::Dict(patronuspdf_cos::Dict::new())))).collect();
+    let fields: Vec<Object> = (0..2000).map(|_| Object::Ref(doc.add(Object::Dict(pdfcraft_cos::Dict::new())))).collect();
     let kids = doc.add(Object::Array(fields.clone()));
     for f in &fields {
         if let Some(r) = f.as_ref() {
             doc.update_dict(r, |d| {
                 d.set(b"Kids".to_vec(), Object::Ref(kids));
-                d.set(b"PCSom".to_vec(), Object::String(patronuspdf_cos::PdfString::text("x")));
+                d.set(b"PCSom".to_vec(), Object::String(pdfcraft_cos::PdfString::text("x")));
             })
             .unwrap();
         }
     }
-    let update = |d: &mut patronuspdf_cos::Dict| d.set(b"Fields".to_vec(), Object::Array(fields.clone()));
+    let update = |d: &mut pdfcraft_cos::Dict| d.set(b"Fields".to_vec(), Object::Array(fields.clone()));
     match acro_ref {
         Some(r) => doc.update_dict(r, update).unwrap(),
         None => doc
@@ -4816,7 +5449,7 @@ fn draw_spans(xdp: &str) -> Vec<text::Span> {
 fn a_space_at_the_end_of_a_line_does_not_count_when_fitting_it() {
     // The box is just wide enough for "a. DATE"; the label is written "a. DATE " (as forms
     // often are). The trailing space is never drawn, so the label stays on one line.
-    let w = patronuspdf_fonts::helvetica_width("a. DATE", 10.0) + 0.01;
+    let w = pdfcraft_fonts::helvetica_width("a. DATE", 10.0) + 0.01;
     let spans = draw_spans(&one_draw("a. DATE ", w, "left"));
     let baselines: std::collections::BTreeSet<i64> = spans.iter().map(|s| (s.baseline * 100.0).round() as i64).collect();
     assert_eq!(baselines.len(), 1, "{spans:?}");
@@ -4838,7 +5471,7 @@ fn a_space_at_the_end_of_a_line_does_not_count_when_fitting_it() {
 #[test]
 fn trailing_spaces_do_not_shift_centered_or_right_aligned_text() {
     let w = 200.0;
-    let ink = patronuspdf_fonts::helvetica_width("TITLE", 10.0);
+    let ink = pdfcraft_fonts::helvetica_width("TITLE", 10.0);
     let left_edge = |align: &str, text: &str| draw_spans(&one_draw(text, w, align)).first().map(|s| s.x).unwrap();
     // The draw's left edge is the content area's (0.5in); centered and right-aligned text is
     // placed by its drawn width, whatever spaces follow it.
@@ -5188,7 +5821,7 @@ fn repeated_script_events_hold_a_bounded_amount_of_script() {
     let live = form_tree(&tpl, None, &Overrides::default());
     assert!(!live.events.is_empty());
     let held: usize = live.events.iter().map(|e| e.script.len()).sum();
-    assert!(held <= crate::script::MAX_EVENT_SCRIPT_BYTES, "{held} bytes of script held by {} events", live.events.len());
+    assert!(held <= crate::script::MAX_LIVE_FORM_BYTES, "{held} bytes of script held by {} events", live.events.len());
     assert!(live.truncated, "{held} bytes, {} events", live.events.len());
 }
 
@@ -5253,7 +5886,7 @@ fn data_import_keeps_malformed_xml_distinct_from_namespace_limits() {
 fn long_names_repeated_by_an_index_are_capped() {
     let doc = Document::open(Arc::new(static_shell("<form1/>"))).unwrap();
     let fields = vec![FieldDatum {
-        obj: patronuspdf_cos::ObjRef::new(1000, 0),
+        obj: pdfcraft_cos::ObjRef::new(1000, 0),
         name: format!("form1[0].{}[9999]", "n".repeat(2_000)),
         data: FieldData::Text("v".into()),
     }];
@@ -5324,7 +5957,7 @@ fn rendering_keeps_the_forms_own_font_objects() {
 /// gives: bold and Times are no longer Helvetica scaled, and the horizontal scale still applies.
 #[test]
 fn faces_measure_text_at_their_standard_14_widths() {
-    use patronuspdf_fonts::Std14;
+    use pdfcraft_fonts::Std14;
     let face = |family: text::Family, bold: bool, italic: bool| text::Face {
         family,
         bold,
@@ -5417,7 +6050,7 @@ fn clear_password_values_removes_typed_passwords_from_datasets_in_place() {
     let written = write_incremental(&doc, &SaveOptions::default()).unwrap();
     let reopened = Document::open(Arc::new(written)).unwrap();
     for num in reopened.object_numbers() {
-        if let Object::Stream(st) = &*reopened.get(patronuspdf_cos::ObjRef::new(num, 0)) {
+        if let Object::Stream(st) = &*reopened.get(pdfcraft_cos::ObjRef::new(num, 0)) {
             let decoded = st.decoded().unwrap_or_default();
             let text = String::from_utf8_lossy(&decoded);
             for secret in ["hunter2", "9999", "first", "second"] {
@@ -5442,6 +6075,376 @@ fn clear_password_values_clears_static_xfa_password_fields() {
     assert!(!packets.xdp.contains("hunter2"), "{}", packets.xdp);
 }
 
+/// #3910: `<breakBefore target="…" targetType="pageArea"/>`, `<breakAfter target="…"/>` and
+/// `<break before="pageArea" beforeTarget="…"/>` switch to the named `pageArea` master (including
+/// landscape masters after unbounded portrait masters) and give sections on that master its full
+/// content-area width.
+#[test]
+fn named_page_area_breaks_switch_between_portrait_and_landscape_masters() {
+    let xml = r##"<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+ <subform name="form1" layout="tb">
+  <pageSet>
+   <pageArea name="Page1" id="PA1">
+    <contentArea x="25mm" y="44.45mm" w="172.5mm" h="232.55mm"/>
+    <medium stock="a4" short="210mm" long="297mm"/>
+   </pageArea>
+   <pageArea name="Page2" id="PA2">
+    <contentArea x="25mm" y="31.75mm" w="172.5mm" h="245.25mm"/>
+    <medium stock="a4" short="210mm" long="297mm"/>
+   </pageArea>
+   <pageArea name="Page3" id="PA3">
+    <contentArea x="25mm" y="28.575mm" w="259.5mm" h="161.875mm"/>
+    <medium stock="a4" short="210mm" long="297mm" orientation="landscape"/>
+   </pageArea>
+  </pageSet>
+  <subform name="intro" layout="tb">
+   <field name="f1" w="150mm" h="20mm"><ui><textEdit/></ui></field>
+  </subform>
+  <subform name="wide_flow" layout="tb">
+   <breakBefore target="Page3" targetType="pageArea" startNew="1"/>
+   <field name="f_wide1" w="240mm" h="100mm"><ui><textEdit/></ui></field>
+   <field name="f_wide2" w="240mm" h="100mm"><ui><textEdit/></ui></field>
+  </subform>
+  <subform name="back_portrait" layout="tb">
+   <breakBefore target="Page2" targetType="pageArea" startNew="1"/>
+   <field name="f_p2" w="160mm" h="20mm"><ui><textEdit/></ui></field>
+  </subform>
+  <subform name="wide_positioned" w="250mm" h="50mm">
+   <break before="pageArea" beforeTarget="#PA3" after="pageArea" afterTarget="Page1"/>
+   <field name="f_pos" x="200mm" y="5mm" w="45mm" h="15mm"><ui><textEdit/></ui></field>
+  </subform>
+  <subform name="outro" layout="tb">
+   <field name="f_end" w="120mm" h="20mm"><ui><textEdit/></ui></field>
+  </subform>
+ </subform>
+</template>"##;
+    let form = layout_xml(xml).unwrap();
+    // Pages:
+    // 0: Page1 (portrait) — intro
+    // 1: Page3 (landscape) — wide_flow part 1 (f_wide1)
+    // 2: Page3 (landscape) — wide_flow overflow (f_wide2 stays on Page3)
+    // 3: Page2 (portrait) — back_portrait
+    // 4: Page3 (landscape) — wide_positioned (via #PA3)
+    // 5: Page1 (portrait) — outro (afterTarget="Page1")
+    assert_eq!(form.pages.len(), 6, "expected 6 pages, got {}", form.pages.len());
+    let is_landscape = |p: &Page| p.width > p.height && (p.width - 841.89).abs() < 1.0 && (p.height - 595.28).abs() < 1.0;
+    let is_portrait = |p: &Page| p.height > p.width && (p.width - 595.28).abs() < 1.0 && (p.height - 841.89).abs() < 1.0;
+    assert!(is_portrait(&form.pages[0]), "page 1 is Page1 portrait: {:?}", (form.pages[0].width, form.pages[0].height));
+    assert!(is_landscape(&form.pages[1]), "page 2 is Page3 landscape: {:?}", (form.pages[1].width, form.pages[1].height));
+    assert!(is_landscape(&form.pages[2]), "page 3 overflow stays on Page3 landscape: {:?}", (form.pages[2].width, form.pages[2].height));
+    assert!(is_portrait(&form.pages[3]), "page 4 switches to Page2 portrait: {:?}", (form.pages[3].width, form.pages[3].height));
+    assert!(is_landscape(&form.pages[4]), "page 5 positioned subform switches to #PA3 landscape");
+    assert!(is_portrait(&form.pages[5]), "page 6 afterTarget switches back to Page1 portrait");
+
+    // Wide fields on Page3 keep their full 240mm (~680.3pt) width rather than being clamped to
+    // Page1's 172.5mm (~489pt) portrait content area.
+    let widget_w = |page: usize, name: &str| -> f64 {
+        form.pages[page]
+            .items
+            .iter()
+            .find_map(|it| match it {
+                Item::Widget(w) if w.name == name => Some(w.rect.w),
+                _ => None,
+            })
+            .unwrap_or(0.0)
+    };
+    assert!(widget_w(1, "f_wide1") > 670.0, "f_wide1 width on landscape page: {}", widget_w(1, "f_wide1"));
+    assert!(widget_w(2, "f_wide2") > 670.0, "f_wide2 width on landscape overflow page: {}", widget_w(2, "f_wide2"));
+    let pos_right = form.pages[4]
+        .items
+        .iter()
+        .find_map(|it| match it {
+            Item::Widget(w) if w.name == "f_pos" => Some(w.rect.x + w.rect.w),
+            _ => None,
+        })
+        .unwrap_or(0.0);
+    assert!(pos_right > 600.0, "f_pos at x=200mm on landscape page is not clipped: {pos_right}");
+
+    // When the very first subform targets Page3 without startNew, page 1 itself uses Page3,
+    // `<overflow target="…"/>` directs overflow pages to a named master, and `<breakAfter target="…"/>`
+    // switches the following page master.
+    let first_landscape = r##"<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+ <subform name="form1" layout="tb">
+  <pageSet>
+   <pageArea name="Page1" id="PA1"><contentArea x="25mm" y="25mm" w="160mm" h="247mm"/><medium stock="a4" short="210mm" long="297mm"/></pageArea>
+   <pageArea name="Page3" id="PA3"><contentArea x="25mm" y="25mm" w="247mm" h="160mm"/><medium stock="a4" short="210mm" long="297mm" orientation="landscape"/></pageArea>
+  </pageSet>
+  <subform name="first" layout="tb">
+   <breakBefore target="#pageSet.Page3[0]" targetType="pageArea"/>
+   <overflow target="pageSet.#PA1"/>
+   <breakAfter target="Page3" targetType="pageArea"/>
+   <field name="f1" w="220mm" h="100mm"><ui><textEdit/></ui></field>
+   <field name="f2" w="150mm" h="100mm"><ui><textEdit/></ui></field>
+  </subform>
+  <subform name="after" layout="tb">
+   <field name="f3" w="220mm" h="20mm"><ui><textEdit/></ui></field>
+  </subform>
+ </subform>
+</template>"##;
+    let first_form = layout_xml(first_landscape).unwrap();
+    assert_eq!(first_form.pages.len(), 3);
+    assert!(is_landscape(&first_form.pages[0]), "first page switched to Page3 landscape");
+    assert!(is_portrait(&first_form.pages[1]), "overflow target switched page 2 to PA1 portrait");
+    assert!(is_landscape(&first_form.pages[2]), "breakAfter target switched page 3 back to Page3 landscape");
+}
+
+/// An `overflow` target applies while its subform is laid out (XFA 3.3, "Break on Overflow").
+/// It must not stay selected for a later sibling's untargeted break: that break keeps the
+/// previous master, which is the first eligible area or an explicit `breakBefore` /
+/// `breakAfter` target. A nested overflow ends with its subform, while an ancestor overflow
+/// that is still open keeps applying, and a descendant's explicit break still sticks.
+#[test]
+fn overflow_target_does_not_steer_a_later_untargeted_break() {
+    fn master(page: &Page) -> &'static str {
+        match (page.width.round() as i64, page.height.round() as i64) {
+            (200, 400) => "Body",
+            (180, 360) => "Overflow",
+            (150, 300) => "Special",
+            _ => "other",
+        }
+    }
+    let field = |name: &str, h: &str| format!(r#"<field name="{name}" w="40pt" h="{h}"><ui><textEdit/></ui></field>"#);
+    let kept = field("kept", "20pt");
+    let a = field("a", "80pt");
+    let b = field("b", "80pt");
+    let after = field("after", "20pt");
+    let inner = field("inner", "20pt");
+    let assert_layout = |label: &str, body: &str, masters: &[&str], fields: &[(&str, usize)]| {
+        let xml = format!(
+            r#"<template><subform layout="tb"><pageSet>
+ <pageArea name="Body"><contentArea x="10pt" y="10pt" w="100pt" h="100pt"/><medium short="200pt" long="400pt"/></pageArea>
+ <pageArea name="Overflow"><contentArea x="12pt" y="10pt" w="100pt" h="100pt"/><medium short="180pt" long="360pt"/></pageArea>
+ <pageArea name="Special"><contentArea x="14pt" y="10pt" w="100pt" h="100pt"/><medium short="150pt" long="300pt"/></pageArea>
+</pageSet>{body}</subform></template>"#
+        );
+        let form = layout_xml(&xml).unwrap();
+        let got: Vec<&str> = form.pages.iter().map(master).collect();
+        assert_eq!(got, masters, "{label}");
+        for (name, page) in fields {
+            let found = form.pages.iter().position(|p| widgets(p).iter().any(|w| w.name == *name));
+            assert_eq!(found, Some(*page), "{label}: {name}");
+        }
+        assert!(form.warnings.is_empty(), "{label}: {:?}", form.warnings);
+    };
+
+    // Nothing overflowed, so the target never applies. The sibling's plain page break stays on Body.
+    assert_layout(
+        "unused overflow target",
+        &format!(
+            r#"<subform name="ov" layout="tb"><overflow target="Overflow"/>{kept}</subform><subform name="next" layout="tb"><breakBefore targetType="pageArea"/>{after}</subform>"#
+        ),
+        &["Body", "Body"],
+        &[("kept", 0), ("after", 1)],
+    );
+    // The overflowing fragment uses Overflow. The sibling's untargeted break does not.
+    assert_layout(
+        "taken overflow target",
+        &format!(
+            r#"<subform name="ov" layout="tb"><overflow target="Overflow"/>{a}{b}</subform><subform name="next" layout="tb"><breakBefore targetType="pageArea"/>{after}</subform>"#
+        ),
+        &["Body", "Overflow", "Body"],
+        &[("a", 0), ("b", 1), ("after", 2)],
+    );
+    // This subform's own breakBefore is what later untargeted breaks keep.
+    assert_layout(
+        "breakBefore survives an unused overflow target",
+        &format!(
+            r#"<subform name="ov" layout="tb"><breakBefore target="Special"/><overflow target="Overflow"/>{kept}</subform><subform name="next" layout="tb"><breakBefore targetType="pageArea"/>{after}</subform>"#
+        ),
+        &["Special", "Special"],
+        &[("kept", 0), ("after", 1)],
+    );
+    assert_layout(
+        "breakBefore survives a taken overflow target",
+        &format!(
+            r#"<subform name="ov" layout="tb"><breakBefore target="Special"/><overflow target="Overflow"/>{a}{b}</subform><subform name="next" layout="tb"><breakBefore targetType="pageArea"/>{after}</subform>"#
+        ),
+        &["Special", "Overflow", "Special"],
+        &[("a", 0), ("b", 1), ("after", 2)],
+    );
+    // An untargeted breakAfter is not an overflow, so it must not adopt the overflow master.
+    assert_layout(
+        "untargeted breakAfter",
+        &format!(
+            r#"<subform name="ov" layout="tb"><overflow target="Overflow"/><breakAfter targetType="pageArea"/>{kept}</subform><subform name="next" layout="tb">{after}</subform>"#
+        ),
+        &["Body", "Body"],
+        &[("kept", 0), ("after", 1)],
+    );
+    // An explicit breakAfter still selects its own master after the overflow target is put back.
+    assert_layout(
+        "explicit breakAfter",
+        &format!(
+            r#"<subform name="ov" layout="tb"><overflow target="Overflow"/><breakAfter target="Special"/>{kept}</subform><subform name="next" layout="tb">{after}</subform>"#
+        ),
+        &["Body", "Special"],
+        &[("kept", 0), ("after", 1)],
+    );
+    // A descendant's explicit break sticks, including when it names the same master as the overflow.
+    assert_layout(
+        "descendant break names the overflow master",
+        &format!(
+            r#"<subform name="chapter" layout="tb"><overflow target="Overflow"/><subform name="section" layout="tb"><breakBefore target="Overflow"/>{inner}</subform></subform><subform name="next" layout="tb"><breakBefore targetType="pageArea"/>{after}</subform>"#
+        ),
+        &["Overflow", "Overflow"],
+        &[("inner", 0), ("after", 1)],
+    );
+    // The inner overflow ends with that subform. The outer one is still open, so the sibling uses it.
+    assert_layout(
+        "nested overflow yields to the ancestor",
+        &format!(
+            r#"<subform name="outer" layout="tb"><overflow target="Overflow"/><subform name="inner" layout="tb"><overflow target="Special"/>{kept}</subform><subform name="sib" layout="tb"><breakBefore targetType="pageArea"/>{after}</subform></subform>"#
+        ),
+        &["Body", "Overflow"],
+        &[("kept", 0), ("after", 1)],
+    );
+}
+
+/// A discarded page master must not consume field counts or names, even for a widget too
+/// small to be emitted. Earlier retained pages still own their counts and reservations.
+#[test]
+fn replacing_empty_page_restores_master_field_state() {
+    for prior_page in [false, true] {
+        let prior = if prior_page {
+            r#"<subform layout="tb"><breakAfter target="Discard"/><field name="body" w="20pt" h="20pt"><ui><textEdit/></ui></field></subform>"#
+        } else {
+            ""
+        };
+        let xml = format!(
+            r#"<template><subform layout="tb"><pageSet>
+ <pageArea name="Discard"><contentArea x="10pt" y="40pt" w="200pt" h="200pt"/>
+  <field name="shared" w="20pt" h="20pt"><ui><textEdit/></ui></field>
+  <field name="shared" x="25pt" w="20pt" h="20pt"><ui><textEdit/></ui></field>
+  <field name="tiny" w="20pt" h="0.5pt"><ui><textEdit/></ui></field>
+ </pageArea>
+ <pageArea name="Intermediate"><contentArea x="20pt" y="40pt" w="200pt" h="200pt"/>
+  <field name="shared" w="20pt" h="20pt"><ui><textEdit/></ui></field>
+  <field name="tiny" w="20pt" h="0.5pt"><ui><textEdit/></ui></field>
+ </pageArea>
+ <pageArea name="Kept"><contentArea x="30pt" y="40pt" w="200pt" h="200pt"/>
+  <field name="shared" w="20pt" h="20pt"><ui><textEdit/></ui></field>
+  <field name="tiny" x="25pt" w="20pt" h="20pt"><ui><textEdit/></ui></field>
+ </pageArea>
+ </pageSet>{prior}
+ <subform layout="tb"><breakBefore target="Intermediate"/></subform>
+ <subform layout="tb"><breakBefore target="Kept"/><field name="last" w="20pt" h="20pt"><ui><textEdit/></ui></field></subform>
+ </subform></template>"#
+        );
+        let form = layout_xml(&xml).unwrap();
+        assert_eq!(form.pages.len(), if prior_page { 2 } else { 1 });
+        let actual_fields: usize = form.pages.iter().map(|p| widgets(p).len()).sum();
+        assert_eq!(form.fields, actual_fields, "discarded master fields must not remain counted");
+        let kept = widgets(form.pages.last().unwrap());
+        let names: Vec<&str> = kept.iter().map(|w| w.name.as_str()).collect();
+        assert_eq!(names, if prior_page { vec!["shared_3", "tiny_2", "last"] } else { vec!["shared", "tiny", "last"] });
+        assert!(form.warnings.is_empty(), "{:?}", form.warnings);
+    }
+}
+
+/// Updating frame geometry at a break must include ancestors whose final child crosses several
+/// differently-sized masters before returning, while fixed widths keep their original geometry.
+#[test]
+fn flowed_frame_tracks_every_named_master_including_final_child() {
+    for (limits, widths, x_positions) in [
+        ("", [100.0, 240.0, 140.0], [10.0, 30.0, 50.0]),
+        (r#"minW="120pt" maxW="200pt""#, [100.0, 200.0, 140.0], [10.0, 30.0, 50.0]),
+        (r#"w="80pt""#, [80.0; 3], [10.0; 3]),
+    ] {
+        let xml = format!(
+            r#"<template><subform layout="tb" {limits}>
+ <border><edge/><fill><color value="230,230,230"/></fill></border>
+ <pageSet>
+  <pageArea name="A"><contentArea x="10pt" y="10pt" w="100pt" h="200pt"/></pageArea>
+  <pageArea name="B"><contentArea x="30pt" y="10pt" w="240pt" h="200pt"/></pageArea>
+  <pageArea name="C"><contentArea x="50pt" y="10pt" w="140pt" h="200pt"/></pageArea>
+ </pageSet>
+ <field name="first" w="20pt" h="20pt"><ui><textEdit/></ui></field>
+ <subform layout="tb">
+  <subform layout="tb"><breakBefore target="B"/><field name="second" w="20pt" h="20pt"><ui><textEdit/></ui></field></subform>
+  <subform layout="tb"><breakBefore target="C"/><field name="last" w="20pt" h="20pt"><ui><textEdit/></ui></field></subform>
+ </subform>
+ </subform></template>"#
+        );
+        let form = layout_xml(&xml).unwrap();
+        assert_eq!(form.pages.len(), 3);
+        for (i, page) in form.pages.iter().enumerate() {
+            let fills: Vec<Rect> = page.items.iter().filter_map(|it| if let Item::Fill { rect, .. } = it { Some(*rect) } else { None }).collect();
+            assert_eq!(fills, vec![Rect::new(x_positions[i], 10.0, widths[i], 20.0)], "page {i}, limits {limits}");
+            assert!(matches!(page.items.first(), Some(Item::Fill { .. })), "the fill stays below the widgets");
+        }
+        assert!(form.warnings.is_empty(), "{:?}", form.warnings);
+    }
+}
+
+/// A final field can move to another content area on the same page without another child
+/// observing the changed cursor, and replacing the initial master must refresh open frames too.
+#[test]
+fn flowed_frame_tracks_content_areas_and_initial_master_replacement() {
+    for replace_initial in [false, true] {
+        let unused = if replace_initial { r#"<pageArea name="Unused"><contentArea x="5pt" y="5pt" w="50pt" h="100pt"/></pageArea>"# } else { "" };
+        let xml = format!(
+            r#"<template><subform layout="tb"><border><edge/><fill/></border><pageSet>{unused}
+ <pageArea name="Used">
+  <contentArea x="10pt" y="10pt" w="100pt" h="100pt"/>
+  <contentArea x="130pt" y="10pt" w="240pt" h="100pt"/>
+  <contentArea x="390pt" y="10pt" w="140pt" h="100pt"/>
+ </pageArea></pageSet>
+ <subform layout="tb"><breakBefore target="Used"/>
+  <field name="a" w="20pt" h="80pt"><ui><textEdit/></ui></field>
+  <field name="b" w="20pt" h="80pt"><ui><textEdit/></ui></field>
+  <field name="c" w="20pt" h="80pt"><ui><textEdit/></ui></field>
+ </subform></subform></template>"#
+        );
+        let form = layout_xml(&xml).unwrap();
+        assert_eq!(form.pages.len(), 1);
+        let fills: Vec<Rect> =
+            form.pages[0].items.iter().filter_map(|it| if let Item::Fill { rect, .. } = it { Some(*rect) } else { None }).collect();
+        assert_eq!(fills, vec![Rect::new(10.0, 10.0, 100.0, 80.0), Rect::new(130.0, 10.0, 240.0, 80.0), Rect::new(390.0, 10.0, 140.0, 80.0)]);
+        assert!(form.warnings.is_empty(), "{:?}", form.warnings);
+    }
+}
+
+/// Restarting an auto-width child must keep the available width and inset supplied by an
+/// explicitly sized parent, even when the final child moves to a new content area.
+#[test]
+fn flowed_frame_keeps_fixed_parent_width_and_margins() {
+    let xml = r#"<template><subform layout="tb" w="80pt"><margin leftInset="5pt" rightInset="7pt"/>
+ <pageSet><pageArea>
+  <contentArea x="10pt" y="10pt" w="100pt" h="100pt"/>
+  <contentArea x="10pt" y="130pt" w="100pt" h="100pt"/>
+ </pageArea></pageSet>
+ <subform layout="tb"><border><edge/><fill/></border>
+  <field name="a" w="20pt" h="80pt"><ui><textEdit/></ui></field>
+  <field name="b" w="20pt" h="80pt"><ui><textEdit/></ui></field>
+ </subform></subform></template>"#;
+    let form = layout_xml(xml).unwrap();
+    assert_eq!(form.pages.len(), 1);
+    let fills: Vec<Rect> = form.pages[0].items.iter().filter_map(|it| if let Item::Fill { rect, .. } = it { Some(*rect) } else { None }).collect();
+    assert_eq!(fills, vec![Rect::new(15.0, 10.0, 68.0, 80.0), Rect::new(15.0, 130.0, 68.0, 80.0)]);
+    assert!(form.warnings.is_empty(), "{:?}", form.warnings);
+}
+
+/// A positioned block uses raw area moves while it splits. The next flowed sibling still
+/// receives the new area's horizontal geometry, even though its enclosing border is lost.
+#[test]
+fn flowed_sibling_after_split_block_uses_current_area_width() {
+    let xml = r#"<template><subform layout="tb"><pageSet><pageArea>
+ <contentArea x="10pt" y="10pt" w="100pt" h="100pt"/>
+ <contentArea x="130pt" y="10pt" w="240pt" h="100pt"/>
+ </pageArea></pageSet>
+ <subform w="80pt" h="160pt">
+  <field name="a" w="20pt" h="20pt"><ui><textEdit/></ui></field>
+  <field name="b" y="120pt" w="20pt" h="20pt"><ui><textEdit/></ui></field>
+ </subform>
+ <field name="after" w="200pt" h="20pt"><ui><textEdit/></ui></field>
+ </subform></template>"#;
+    let form = layout_xml(xml).unwrap();
+    assert_eq!(form.pages.len(), 1);
+    let after = widgets(&form.pages[0]).into_iter().find(|w| w.name == "after").unwrap();
+    assert_eq!((after.rect.x, after.rect.w), (130.0, 200.0));
+    assert!(form.warnings.is_empty(), "{:?}", form.warnings);
+}
+
 /// The data a radio group writes for its selected on state compares every button's state before
 /// any `/PCOn`: with states `/0` `/1` and `/PCOn` items `1` `2`, the state `1` is the second
 /// button, whose item is `2` (it used to match the first button's `/PCOn` `1` and write `1`).
@@ -5449,7 +6452,7 @@ fn clear_password_values_clears_static_xfa_password_fields() {
 #[test]
 fn a_radio_state_is_matched_before_any_pcon_item() {
     let doc = Document::open(Arc::new(crate::fixtures::static_radio_shell_with_pcon("<form1/>", ["1", "2"]))).unwrap();
-    let group = FieldDatum { obj: patronuspdf_cos::ObjRef::new(8, 0), name: "form1[0].page1[0].lang[0]".into(), data: FieldData::None };
+    let group = FieldDatum { obj: pdfcraft_cos::ObjRef::new(8, 0), name: "form1[0].page1[0].lang[0]".into(), data: FieldData::None };
     let write = |sel: &str| crate::data::radio_dataset_value(&doc, &group, &Some(sel.to_string()));
     assert_eq!(write("0"), "1");
     assert_eq!(write("1"), "2");
@@ -5472,7 +6475,7 @@ fn radio_states_with_hash_or_non_utf8_bytes_find_their_buttons() {
         .replace("/N << /0 ", "/N << /A#23B ")
         .replace("/N << /1 ", "/N << /#82#CD ");
     let doc = Document::open(Arc::new(pdf.into_bytes())).unwrap();
-    let group = FieldDatum { obj: patronuspdf_cos::ObjRef::new(8, 0), name: "form1[0].page1[0].lang[0]".into(), data: FieldData::None };
+    let group = FieldDatum { obj: pdfcraft_cos::ObjRef::new(8, 0), name: "form1[0].page1[0].lang[0]".into(), data: FieldData::None };
     let write = |sel: &str| crate::data::radio_dataset_value(&doc, &group, &Some(sel.to_string()));
     assert_eq!(write("A#23B"), "1", "the first button writes its /Opt item");
     assert_eq!(write("#82#CD"), "2", "the second button writes its /Opt item");
@@ -5509,10 +6512,10 @@ fn a_row_outside_a_table_keeps_its_minimum_height() {
 /// pages keep the field.
 #[test]
 fn a_script_hiding_master_content_on_one_page_hides_it_there_only() {
+    // The first section has no break: a startNew break there would open a blank first page.
     let section = |n: u32| {
-        format!(
-            r#"<subform name="s{n}" layout="tb"><breakBefore targetType="pageArea" startNew="1"/><field name="f{n}" w="2in" h="0.3in"><ui><textEdit/></ui></field></subform>"#
-        )
+        let brk = if n == 1 { "" } else { r#"<breakBefore targetType="pageArea" startNew="1"/>"# };
+        format!(r#"<subform name="s{n}" layout="tb">{brk}<field name="f{n}" w="2in" h="0.3in"><ui><textEdit/></ui></field></subform>"#)
     };
     let xdp = format!(
         r##"<?xml version="1.0" encoding="UTF-8"?>
@@ -6031,7 +7034,7 @@ fn a_linked_picture_is_drawn_from_the_pdfs_xfa_images() {
         .object_numbers()
         .into_iter()
         .filter(
-            |n| matches!(&*doc.get(patronuspdf_cos::ObjRef { num: *n, generation: 0 }), Object::Stream(s) if s.dict.name(b"Subtype") == Some(b"Image")),
+            |n| matches!(&*doc.get(pdfcraft_cos::ObjRef { num: *n, generation: 0 }), Object::Stream(s) if s.dict.name(b"Subtype") == Some(b"Image")),
         )
         .count();
     assert_eq!(images, 2, "the linked PNG and its soft mask");
@@ -6053,7 +7056,7 @@ fn a_hostile_xfa_images_tree_is_walked_once_and_gives_nothing() {
         assert!(crate::linked_images::resolve(&mut tpl, &doc).is_empty());
         let report = render_into(&mut doc).unwrap();
         assert!(report.warnings.iter().any(|w| w.contains("not a JPEG, PNG")), "{:?}", report.warnings);
-        let images = doc.object_numbers().into_iter().filter(|n| matches!(&*doc.get(patronuspdf_cos::ObjRef { num: *n, generation: 0 }), Object::Stream(s) if s.dict.name(b"Subtype") == Some(b"Image"))).count();
+        let images = doc.object_numbers().into_iter().filter(|n| matches!(&*doc.get(pdfcraft_cos::ObjRef { num: *n, generation: 0 }), Object::Stream(s) if s.dict.name(b"Subtype") == Some(b"Image"))).count();
         assert_eq!(images, 0, "no picture drawn");
     }
 }
@@ -6138,7 +7141,7 @@ fn a_linked_stream_that_is_not_a_picture_draws_nothing_and_warns() {
         .object_numbers()
         .into_iter()
         .filter(
-            |n| matches!(&*doc.get(patronuspdf_cos::ObjRef { num: *n, generation: 0 }), Object::Stream(s) if s.dict.name(b"Subtype") == Some(b"Image")),
+            |n| matches!(&*doc.get(pdfcraft_cos::ObjRef { num: *n, generation: 0 }), Object::Stream(s) if s.dict.name(b"Subtype") == Some(b"Image")),
         )
         .count();
     assert_eq!(images, 0, "no picture drawn");
@@ -6313,8 +7316,8 @@ fn packets_whose_text_grows_past_the_template_limit_are_refused() {
     let mut bytes = b"<template>".to_vec();
     bytes.resize(bytes.len() + (33 << 20), 0xFF);
     assert!(bytes.len() <= crate::packets::MAX_XDP, "the packet is within the byte limit");
-    let packet = patronuspdf_cos::ObjRef::new(5, 0);
-    doc.set(packet, Object::Stream(patronuspdf_cos::Stream::flate(Dict::new(), &bytes)));
+    let packet = pdfcraft_cos::ObjRef::new(5, 0);
+    doc.set(packet, Object::Stream(pdfcraft_cos::Stream::flate(Dict::new(), &bytes)));
     match read_packets(&doc) {
         Err(XfaError::TooLarge(m)) => assert!(m.contains("bytes of text"), "{m}"),
         other => panic!("{:?}", other.map(|p| p.map(|p| p.xdp.len()))),
@@ -6353,7 +7356,7 @@ fn fields_by_som_reads_a_field_listed_under_many_generations_once() {
     let leaf = som_field(&mut doc, "leaf", None, None);
     let a = som_field(&mut doc, "a", None, Some(Object::Array(vec![Object::Ref(leaf); 1_000])));
     let b = som_field(&mut doc, "b", Some("form1[0].b[0]"), None);
-    let mut fields: Vec<Object> = (0..2_000).map(|g| Object::Ref(patronuspdf_cos::ObjRef::new(a.num, g))).collect();
+    let mut fields: Vec<Object> = (0..2_000).map(|g| Object::Ref(pdfcraft_cos::ObjRef::new(a.num, g))).collect();
     fields.push(Object::Ref(b));
     let by_som = fields_by_som_of(doc, fields);
     assert_eq!(by_som.get("form1[0].b[0]").map(String::as_str), Some("b"), "{by_som:?}");
@@ -6395,7 +7398,7 @@ fn fields_by_som_reads_a_field_again_when_it_is_reached_shallower() {
 
 /// An AcroForm field named `t`, with SOM path `som` and `kids` when given.
 fn field_named(t: &str, som: Option<&str>, kids: Option<Object>) -> Object {
-    let s = |t: &str| Object::String(patronuspdf_cos::PdfString::literal(t));
+    let s = |t: &str| Object::String(pdfcraft_cos::PdfString::literal(t));
     let mut d = Dict::new();
     d.set(b"T".to_vec(), s(t));
     if let Some(som) = som {
@@ -6408,7 +7411,7 @@ fn field_named(t: &str, som: Option<&str>, kids: Option<Object>) -> Object {
 }
 
 /// [`field_named`], added to `doc`.
-fn som_field(doc: &mut Document, t: &str, som: Option<&str>, kids: Option<Object>) -> patronuspdf_cos::ObjRef {
+fn som_field(doc: &mut Document, t: &str, som: Option<&str>, kids: Option<Object>) -> pdfcraft_cos::ObjRef {
     doc.add(field_named(t, som, kids))
 }
 
@@ -7127,14 +8130,14 @@ fn a_container_is_as_wide_as_a_turned_draw_stands() {
 /// `levels` unnamed fields between `form1[0]` and `page1[0]`, which add no SOM segment.
 fn static_password_doc(levels: usize, data: &str) -> Document {
     let mut doc = Document::open(Arc::new(static_shell(data))).unwrap();
-    doc.update_dict(patronuspdf_cos::ObjRef::new(8, 0), |d| d.set(b"Ff".to_vec(), Object::Int(1 << 13))).unwrap();
-    let mut next = patronuspdf_cos::ObjRef::new(7, 0);
+    doc.update_dict(pdfcraft_cos::ObjRef::new(8, 0), |d| d.set(b"Ff".to_vec(), Object::Int(1 << 13))).unwrap();
+    let mut next = pdfcraft_cos::ObjRef::new(7, 0);
     for _ in 0..levels {
         let mut d = Dict::new();
         d.set(b"Kids".to_vec(), Object::Array(vec![Object::Ref(next)]));
         next = doc.add(Object::Dict(d));
     }
-    doc.update_dict(patronuspdf_cos::ObjRef::new(6, 0), |d| d.set(b"Kids".to_vec(), Object::Array(vec![Object::Ref(next)]))).unwrap();
+    doc.update_dict(pdfcraft_cos::ObjRef::new(6, 0), |d| d.set(b"Kids".to_vec(), Object::Array(vec![Object::Ref(next)]))).unwrap();
     doc
 }
 
@@ -7174,8 +8177,8 @@ fn a_password_in_a_datasets_packet_using_the_preamble_prefix_is_cleared() {
     let parts: Vec<Object> = [("preamble", pre), ("template", tpl), ("datasets", ds), ("postamble", "</xdp:xdp>")]
         .into_iter()
         .flat_map(|(name, text)| {
-            let r = doc.add(Object::Stream(patronuspdf_cos::Stream::flate(Dict::new(), text.as_bytes())));
-            [Object::String(patronuspdf_cos::PdfString::literal(name.as_bytes().to_vec())), Object::Ref(r)]
+            let r = doc.add(Object::Stream(pdfcraft_cos::Stream::flate(Dict::new(), text.as_bytes())));
+            [Object::String(pdfcraft_cos::PdfString::literal(name.as_bytes().to_vec())), Object::Ref(r)]
         })
         .collect();
     let root = doc.root().unwrap();
@@ -8055,4 +9058,87 @@ fn xfa_line_without_width_is_vertical_and_without_height_is_horizontal() {
         "a zero-height line is horizontal: {:?}",
         lines[5]
     );
+}
+
+/// A form whose table has a narrow first column (18pt) holding, in its footer row, a button
+/// without a width ("Add service", as on Minnesota DHS forms; #5436), `nested` in a flowed cell
+/// that gives itself 81pt or else as the cell itself, with a text field after the table.
+fn narrow_cell_button_form(nested: bool) -> String {
+    let button = r#"<field name="btnAdd" minH="11pt"><ui><button/></ui>
+      <caption><value><text>Add service</text></value><font typeface="Helvetica" size="9pt"/></caption>
+      <margin leftInset="6pt" rightInset="6pt" topInset="5pt" bottomInset="4pt"/>
+     </field>"#;
+    let cell = if nested { format!(r#"<subform name="sfAdd" layout="tb" w="81pt">{button}</subform>"#) } else { button.to_string() };
+    format!(
+        r#"<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">
+<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/"><subform name="form" layout="tb">
+ <pageSet><pageArea name="p"><contentArea x="36pt" y="36pt" w="540pt" h="720pt"/><medium short="612pt" long="792pt"/></pageArea></pageSet>
+ <subform name="body" layout="tb" w="540pt">
+  <subform name="table" layout="table" columnWidths="18pt 300pt">
+   <subform name="row" layout="row">
+    <field name="n" h="20pt"><ui><textEdit/></ui></field>
+    <field name="service" h="20pt"><ui><textEdit/></ui></field>
+   </subform>
+   <subform name="foot" layout="row">
+    {cell}
+    <draw w="300pt" h="20pt"><value><text>Grand total</text></value></draw>
+   </subform>
+  </subform>
+  <field name="after" w="300pt" h="20pt"><ui><textEdit/></ui></field>
+ </subform>
+</subform></template>
+</xdp:xdp>"#
+    )
+}
+
+/// The rectangle of the widget named `name` in `xml`'s layout.
+fn widget_rect(xml: &str, name: &str) -> Rect {
+    let form = layout_xml(xml).unwrap();
+    let all: Vec<&Widget> = form.pages.iter().flat_map(widgets).collect();
+    all.iter().find(|w| w.name == name).map(|w| w.rect).unwrap_or_else(|| panic!("no {name} in {all:?}"))
+}
+
+#[test]
+fn a_button_in_a_narrow_table_cell_keeps_its_caption_width() {
+    // A button without a width is as wide as its caption (XFA 3.3, "Text Layout with Growable
+    // Width", p. 278), also in a table cell narrower than that: drawn at its column's width, it
+    // used to be squeezed to the column, its caption wrapping letter by letter and the button
+    // running down over what follows the table (#5436).
+    let xml = narrow_cell_button_form(true);
+    let (button, after) = (widget_rect(&xml, "btnAdd"), widget_rect(&xml, "after"));
+    assert!(button.w > 18.0, "the button {button:?} is squeezed into its 18pt column");
+    assert!(button.w > button.h, "the button {button:?} is taller than wide: its caption wraps");
+    assert!(button.bottom() <= after.y + 0.01, "the button {button:?} runs into the field after the table {after:?}");
+}
+
+#[test]
+fn a_button_that_is_a_narrow_table_cell_is_as_tall_as_its_caption_at_the_columns_width() {
+    // A button that is itself a cell is drawn at its column's width, as every cell is: its row
+    // must then hold its caption wrapped at that width. Measured at its caption's width
+    // instead, the row was one line tall and the caption didn't fit the button drawn in it.
+    let button = widget_rect(&narrow_cell_button_form(false), "btnAdd");
+    let one_line = widget_rect(&narrow_cell_button_form(true), "btnAdd");
+    assert!(button.w <= 18.0 + 0.01, "the button {button:?} leaves its 18pt column");
+    // Between its 6pt insets the button has 6pt, too little for any word of its caption.
+    assert!(button.h >= one_line.h + text::line_height(9.0) - 0.01, "the button {button:?} has room for one line of its caption ({one_line:?})");
+}
+
+mod relayout_widgets;
+
+#[test]
+fn live_form_shares_the_value_allowance_between_fields_and_draws() {
+    let xml = r#"<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+<subform name="form"><field name="field1"><value><text>value</text></value></field>
+<draw name="label1"><value><text>label</text></value></draw></subform></template>"#;
+    let (tpl, _) = crate::parse::parse(xml).unwrap();
+    let ov = Overrides::default();
+    let uses = std::collections::HashMap::new();
+    let fit = crate::script::form_tree_with_byte_limit(&tpl, None, &ov, &uses, "valuelabel".len());
+    assert!(!fit.truncated && fit.root.children.len() == 2);
+    assert_eq!(fit.root.children[0].value, "value");
+    assert_eq!(fit.root.children[1].value, "label");
+    let limited = crate::script::form_tree_with_byte_limit(&tpl, None, &ov, &uses, "value".len());
+    assert!(limited.truncated);
+    assert_eq!(limited.root.children[0].value, "value");
+    assert!(limited.root.children[1].value.is_empty());
 }

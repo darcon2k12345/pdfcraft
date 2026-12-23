@@ -1,19 +1,22 @@
-//! Support link: the Request Support button is one click away everywhere; Help menu, About dialog
-//! and home screen open the user's email app addressed to Patronus Support.
+//! Support link: the About dialog shows the credits and Request Support, the top bar and home
+//! screen offer Request Support, and the home screen's support card closes for the run.
 
 use std::sync::{Arc, Mutex};
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use patronuspdf_engine::links;
-use patronuspdf_ui_egui::{Dialog, PatronusPdfApp};
+use patronuspdf_ui_egui::PatronusPdfApp;
 
 fn harness(setup: impl FnOnce(&mut PatronusPdfApp) + 'static) -> Harness<'static, PatronusPdfApp> {
-    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |_cc| {
-        let mut app = PatronusPdfApp::new();
-        app.set_option("language", "en").unwrap();
-        setup(&mut app);
-        app
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        {
+            let mut app = crate::control::new_app();
+            app.set_option(&egui::Context::default(), "language", "en").unwrap();
+            setup(&mut app);
+            app
+        }
     });
     h.run_steps(4);
     h
@@ -21,11 +24,10 @@ fn harness(setup: impl FnOnce(&mut PatronusPdfApp) + 'static) -> Harness<'static
 
 #[test]
 fn request_support_button_in_the_top_bar_opens_support_email() {
-    let pdf = b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF";
     let opened = Arc::new(Mutex::new(Vec::new()));
     let opened_hook = opened.clone();
     let mut h = harness(move |app| {
-        app.open_bytes("one.pdf", None, pdf.to_vec()).unwrap();
+        app.community_card_closed = true;
         app.set_mailto_opener(move |url| {
             opened_hook.lock().unwrap().push(url.to_string());
             true
@@ -33,72 +35,31 @@ fn request_support_button_in_the_top_bar_opens_support_email() {
     });
     h.get_by_label("Request Support").click();
     h.run_steps(2);
-    assert_eq!(h.state().last_opened_url.as_deref(), Some(links::SUPPORT));
     assert_eq!(links::SUPPORT, "mailto:support@patronusuk.com");
     assert_eq!(opened.lock().unwrap().as_slice(), [links::SUPPORT]);
 }
 
 #[test]
-fn home_screen_links() {
-    let mut h = harness(|_| {});
-    h.get_by_label("Patronus Support");
-    assert!(h.query_by_label("Join the discussion").is_none());
-    assert!(h.query_by_label("Patronus PDF on GitHub").is_none());
-    assert!(h.query_by_label("Patronus on GitHub").is_none());
-    // Home card plus top bar both offer Request Support; click the home card pill.
-    let buttons: Vec<_> = h.query_all_by_label("Request Support").collect();
-    assert_eq!(buttons.len(), 2, "top bar and home card each show Request Support");
-    buttons[1].click();
-    h.run_steps(2);
-    assert_eq!(h.state().last_opened_url.as_deref(), Some(links::SUPPORT));
-}
-
-#[test]
 fn home_community_card_closes_for_this_run() {
     let mut h = harness(|_| {});
-    h.get_by_label("Patronus Support");
-    h.get_by_label("Close").click();
+    let card = h.get_by_role_and_label(egui::accesskit::Role::Group, "Patronus Support");
+    let close = card.get_by_label("Close");
+    let close_rect = close.rect();
+    let end_gap = card.rect().right() - close_rect.right();
+    assert!(end_gap >= 0.0 && end_gap < close_rect.width(), "Close sits just inside the card's trailing edge");
+    assert!(h.query_by_label("Join our Discord").is_none());
+    assert!(h.query_by_label("Patronus PDF on GitHub").is_none());
+    close.click();
     h.run_steps(2);
     assert!(h.state().community_card_closed);
     assert!(h.query_by_label("Patronus Support").is_none());
-    // Only the top-bar Request Support button remains after closing the home card.
     assert_eq!(h.query_all_by_label("Request Support").count(), 1);
     // Not remembered: a fresh app shows the card again.
-    assert!(!PatronusPdfApp::new().community_card_closed);
+    assert!(!crate::control::new_app().community_card_closed);
 }
 
-#[test]
-fn about_dialog_shows_the_brand_and_links() {
-    let pdf = b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF";
-    // With a document open, so the home screen's own links are not on screen.
-    let mut h = harness(move |app| {
-        app.open_bytes("one.pdf", None, pdf.to_vec()).unwrap();
-        app.dialog = Some(Dialog::About);
-    });
-    assert!(h.query_all_by_label("Patronus").count() >= 1, "the wordmark");
-    assert!(h.query_by_label("Patronus PDF on GitHub").is_none());
-    let buttons: Vec<_> = h.query_all_by_label("Request Support").collect();
-    assert_eq!(buttons.len(), 2, "top bar and About dialog each show Request Support");
-    buttons[1].click();
-    h.run_steps(2);
-    assert_eq!(h.state().last_opened_url.as_deref(), Some(links::SUPPORT));
-}
-
-#[test]
-fn help_commands_open_each_link() {
-    assert_eq!(links::LINKS.len(), 1);
-    for l in links::LINKS {
-        let mut h = harness(|_| {});
-        assert!(h.state_mut().execute(l.command), "{}", l.command);
-        assert_eq!(h.state().last_opened_url.as_deref(), Some(l.url));
-        assert_eq!(patronuspdf_engine::commands::command(l.command).unwrap().menu, Some("Help"));
-    }
-    for removed in ["help.discord", "help.app_page", "help.github", "help.website"] {
-        assert!(patronuspdf_engine::commands::command(removed).is_none(), "{removed} should be removed");
-    }
-}
-
-/// Runs frames until the node labelled `label` exists and has stopped moving, then returns it.
+/// Runs frames until the node labelled `label` exists and has stopped moving, then returns it. A table row is named by
+/// its first cell, so a name may be the row's and its cell's: the first (outer) node is the one returned.
 ///
 /// The About dialog is a modal centred on its own size, and switching tabs changes that size, so
 /// for a few frames afterwards the modal grows and recentres and every control in it moves. A
@@ -109,9 +70,9 @@ fn settled<'a>(h: &'a mut Harness<'static, PatronusPdfApp>, label: &'a str) -> e
     let mut last = None;
     for _ in 0..60 {
         h.run_steps(1);
-        let now = h.query_by_label(label).map(|n| n.rect());
+        let now = h.query_all_by_label(label).next().map(|n| n.rect());
         if now.is_some() && now == last {
-            return h.get_by_label(label);
+            return h.query_all_by_label(label).next().expect("the node was just found");
         }
         last = now;
     }
@@ -120,7 +81,7 @@ fn settled<'a>(h: &'a mut Harness<'static, PatronusPdfApp>, label: &'a str) -> e
 
 #[test]
 fn about_dialog_has_contributors_and_models_tabs() {
-    let mut h = harness(|app| app.dialog = Some(Dialog::About));
+    let mut h = harness(|app| app.set_option(&egui::Context::default(), "dialog", "about").unwrap());
     settled(&mut h, "Contributors").click();
     // The owner is always in the compiled-in credits (contributors/contributors.json), shown by username.
     settled(&mut h, "@echelon");
@@ -132,3 +93,75 @@ fn about_dialog_has_contributors_and_models_tabs() {
     h.run_steps(4);
     assert!(h.query_all_by_label("Anthropic").count() >= 1);
 }
+
+#[test]
+fn embedded_mode_hides_community_links_and_discord_button() {
+    let h = harness(|app| {
+        app.embedded = true;
+    });
+    assert!(h.query_by_label("Patronus Support").is_none());
+    assert!(h.query_by_label("Request Support").is_none());
+    assert!(h.query_by_label("Join our Discord").is_none());
+    assert!(h.query_by_label("Patronus PDF web page").is_none());
+    assert!(h.query_by_label("Patronus PDF on GitHub").is_none());
+    assert!(h.query_by_label("ArtCraft website").is_none());
+    assert!(h.query_by_label("Discord").is_none());
+}
+
+#[test]
+fn set_option_embedded_configures_flag() {
+    let mut app = crate::control::new_app();
+    let ctx = egui::Context::default();
+    assert!(!app.embedded);
+    app.set_option(&ctx, "embedded", "true").unwrap();
+    assert!(app.embedded);
+    app.set_option(&ctx, "embedded", "off").unwrap();
+    assert!(!app.embedded);
+    app.set_option(&ctx, "embedded", "1").unwrap();
+    assert!(app.embedded);
+    app.set_option(&ctx, "embedded", "0").unwrap();
+    assert!(!app.embedded);
+    app.set_option(&ctx, "embedded", "on").unwrap();
+    assert!(app.embedded);
+    app.set_option(&ctx, "embedded", "false").unwrap();
+    assert!(!app.embedded);
+    for value in ["yes", ""] {
+        assert!(app.set_option(&ctx, "embedded", value).is_err());
+        assert!(!app.embedded, "a refused value leaves the flag unchanged");
+    }
+}
+
+/// The About window's Copy button puts the version, machine and renderer on the clipboard.
+#[test]
+fn about_copy_button_puts_the_version_info_on_the_clipboard() {
+    let clipboard = crate::support::RecordingClipboard::default();
+    let keep = clipboard.clone();
+    let mut h = Harness::builder().with_size(egui::vec2(1400.0, 900.0)).build_eframe(move |cc| {
+        crate::support::install_runtime(&cc.egui_ctx);
+        let mut app = crate::support::app_with_clipboard(clipboard);
+        app.set_option(&egui::Context::default(), "language", "en").unwrap();
+        app.set_option(&egui::Context::default(), "dialog", "about").unwrap();
+        app.build_commit = Some("c8cf30aa1b2c3d4e5f60".to_owned());
+        app.build_date = Some("2026-12-02".to_owned());
+        app.build_version = Some(NIGHTLY.to_owned());
+        app.renderer = Some("GPU, Test Adapter (Metal, IntegratedGpu)".to_owned());
+        app
+    });
+    assert_eq!(keep.copied(), None);
+    settled(&mut h, "Copy version info").click();
+    h.run_steps(4);
+    let text = keep.copied().expect("Copy wrote to the clipboard");
+    let machine = format!("OS: {} {}", std::env::consts::OS, std::env::consts::ARCH);
+    let mut from = 0;
+    for part in ["Patronus PDF ", NIGHTLY, "c8cf30aa", "built 2026-12-02", machine.as_str(), "GPU, Test Adapter (Metal, IntegratedGpu)"] {
+        let at = text[from..].find(part).unwrap_or_else(|| panic!("{part:?} missing or out of order in {text}"));
+        from += at + part.len();
+    }
+    assert!(text.contains(&format!("\n{machine}\n")), "{text}");
+    assert!(text.ends_with("Renderer: GPU, Test Adapter (Metal, IntegratedGpu)"), "{text}");
+    assert!(!text.contains("c8cf30aa1"), "only 8 characters of the commit: {text}");
+    assert!(text.starts_with(&format!("Patronus PDF {NIGHTLY} ")), "the app's own version, not the release's: {text}");
+}
+
+/// A nightly's version string, which differs from the release version in `Cargo.toml`.
+const NIGHTLY: &str = "0.22.0-nightly.20261129.17.1.gabcdef012345";

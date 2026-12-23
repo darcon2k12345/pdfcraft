@@ -11,10 +11,13 @@
   <key>CFBundleLocalizations</key>
   <array>
     <string>en</string>
+    <string>he</string>
     <string>ja</string>
     <string>zh-Hans</string>
     <string>zh-Hant</string>
     <string>cs</string>
+    <!-- Include the base language so pt-PT can use the Brazilian catalog in AppKit. -->
+    <string>pt</string>
     <string>pt-BR</string>
     <string>de</string>
     <string>es</string>
@@ -84,7 +87,7 @@
   <key>NSRequiresAquaSystemAppearance</key>
   <false/>
   <key>NSHumanReadableCopyright</key>
-  <string>Copyright © the PdfCraft authors. MIT OR Apache-2.0.</string>
+  <string>Copyright © the Patronus PDF authors. MIT OR Apache-2.0.</string>
 
   <!-- Documents Patronus PDF opens (#73): it is offered under Open With and can be made the default
        for PDFs, without taking over from the system's viewer on install ("Alternate"). Declared by

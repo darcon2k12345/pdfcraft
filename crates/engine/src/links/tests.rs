@@ -112,10 +112,12 @@ fn remote_document_paths_to_other_computers_and_devices_are_refused() {
 
 #[test]
 fn urls_follow_the_patronus_scheme() {
+    assert_eq!(super::SUPPORT_EMAIL, "support@patronusuk.com");
     assert_eq!(super::SUPPORT, format!("mailto:{}", super::SUPPORT_EMAIL));
     assert_eq!(super::LINKS.len(), 1);
     for l in super::LINKS {
         assert_eq!(l.command, "help.request_support");
+        assert_eq!(l.label, "Request Support");
         assert_eq!(l.url, super::SUPPORT);
         assert!(crate::commands::command(l.command).is_some(), "{} is a registered command", l.command);
     }

@@ -28,7 +28,7 @@ fn main() {
     let mut res = winresource::WindowsResource::new();
     res.set("ProductName", "Patronus PDF")
         .set("FileDescription", "Patronus PDF command-line tool")
-        .set("LegalCopyright", "Copyright (c) the PdfCraft contributors. MIT OR Apache-2.0.")
+        .set("LegalCopyright", "Copyright (c) the Patronus PDF contributors. MIT OR Apache-2.0.")
         .set("OriginalFilename", "patronuspdf-cli.exe")
         .set("InternalName", "patronuspdf-cli");
     if let Err(e) = res.compile() {

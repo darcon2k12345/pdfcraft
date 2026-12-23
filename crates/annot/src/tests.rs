@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use patronuspdf_cos::{Document, ObjRef, Object, SaveOptions, write_incremental};
+use pdfcraft_cos::{Document, ObjRef, Object, SaveOptions, write_incremental};
 
 use super::modify::text_box_of;
 use super::*;
@@ -143,7 +143,7 @@ fn every_tool_creates_a_drawable_comment() {
 }
 
 /// #260 (page 7): Acrobat draws an Ink annotation as a smooth curve through its `/InkList`
-/// points, where Patronus PDF drew straight segments between them. Three or more points now make a
+/// points, where PdfCraft drew straight segments between them. Three or more points now make a
 /// Catmull-Rom spline through every point (as cubic Béziers); two points stay a line, one a dot.
 #[test]
 fn ink_strokes_are_smooth_curves_through_their_points() {
@@ -292,7 +292,7 @@ fn a_state_model_without_a_state_is_the_default_state() {
     let next = set_review_state(&mut doc, 0, 0, ReviewState::Accepted, "Bob", &meta("next")).unwrap();
     assert_eq!(list(&doc, 0)[next].reference(b"IRT"), Some(r));
 
-    // A model Patronus PDF doesn't know isn't a state: a status replying to such a reply is about
+    // A model PdfCraft doesn't know isn't a state: a status replying to such a reply is about
     // that reply, not about the comment, so Bob's next change on the comment starts afresh.
     let mut doc = fixture();
     let other = add_reply(&mut doc, 0, 0, "", "Ann", &meta("other")).unwrap();
@@ -421,6 +421,344 @@ fn deleting_the_last_comment_removes_annots() {
     delete_annotation(&mut doc, 0, 0).unwrap();
     let doc = reopen(&doc);
     assert!(!doc.get(page_refs(&doc).unwrap()[0]).as_dict().unwrap().contains(b"Annots"));
+}
+
+/// #4824: a text markup's range can be extended or reduced; everything else about it stays.
+#[test]
+fn set_quads_changes_the_marked_range_and_keeps_the_rest() {
+    let mut doc = fixture();
+    let one = [72.0, 712.0, 200.0, 712.0, 72.0, 700.0, 200.0, 700.0];
+    let two = [72.0, 700.0, 150.0, 700.0, 72.0, 688.0, 150.0, 688.0];
+    let h = add_annotation(&mut doc, &new(0, Shape::TextMarkup { kind: Markup::Highlight, quads: vec![one] }), &meta("h")).unwrap();
+    let before = ap_content(&doc, &list(&doc, 0)[h]);
+    set_quads(&mut doc, 0, h, &[one, two], &meta("h2")).unwrap();
+    let now = reopen(&doc);
+    let d = &list(&now, 0)[h];
+    let qp: Vec<f64> = d.get(b"QuadPoints").unwrap().as_array().unwrap().iter().map(|o| o.as_f64().unwrap()).collect();
+    assert_eq!(qp, [one, two].concat(), "both lines are marked");
+    assert_eq!(rect(d), [72.0, 688.0, 200.0, 712.0], "/Rect follows the area");
+    assert_ne!(ap_content(&now, d), before, "the appearance is redrawn over the new area");
+    assert_eq!(d.get(b"C").unwrap().as_array().unwrap().len(), 3, "the colour is kept");
+    assert_eq!(crate::info::text_value(&now, d, b"Contents").as_deref(), Some("hello"));
+    // And reduced again, to the second line only.
+    set_quads(&mut doc, 0, h, &[two], &meta("h3")).unwrap();
+    assert_eq!(rect(&list(&reopen(&doc), 0)[h]), [72.0, 688.0, 150.0, 700.0]);
+}
+
+/// #4824: an imported markup keeps its opacity and colour when its range changes, though the file
+/// keeps them behind references.
+#[test]
+fn set_quads_redraws_with_the_opacity_and_colour_kept_behind_references() {
+    let mut doc = fixture();
+    let q = [72.0, 712.0, 200.0, 712.0, 72.0, 700.0, 200.0, 700.0];
+    let h = add_annotation(&mut doc, &new(0, Shape::TextMarkup { kind: Markup::Highlight, quads: vec![q] }), &meta("h")).unwrap();
+    let (_, r) = crate::lookup::annot_ref(&mut doc, 0, h).unwrap();
+    let ca = doc.add(Object::Real(0.25));
+    let c = doc.add(Object::Array(vec![Object::Real(0.0), Object::Real(1.0), Object::Real(0.0)]));
+    doc.update_dict(r, |d| {
+        d.set(b"CA".to_vec(), Object::Ref(ca));
+        d.set(b"C".to_vec(), Object::Ref(c));
+    })
+    .unwrap();
+    set_quads(&mut doc, 0, h, &[q, [72.0, 700.0, 150.0, 700.0, 72.0, 688.0, 150.0, 688.0]], &meta("h2")).unwrap();
+    let d = &list(&doc, 0)[h];
+    assert!(matches!(d.get(b"CA"), Some(Object::Ref(_))) && matches!(d.get(b"C"), Some(Object::Ref(_))), "the file's own entries stay as they were");
+    let ap = d.get(b"AP").unwrap().as_dict().unwrap().reference(b"N").unwrap();
+    let res = doc.get(ap).as_dict().unwrap().get(b"Resources").cloned().unwrap();
+    let gs = res.as_dict().unwrap().get(b"ExtGState").unwrap().as_dict().unwrap().get(b"GS0").unwrap().as_dict().unwrap().clone();
+    assert_eq!(gs.get(b"ca").and_then(|o| o.as_f64()), Some(0.25), "the drawn opacity is the file's");
+    assert!(ap_content(&doc, d).contains("0 1 0 rg"), "and its colour: {}", ap_content(&doc, d));
+}
+
+/// #4824: many long, thin squiggly areas stay within one total drawing budget.
+#[test]
+fn set_quads_bounds_the_squiggly_appearance_as_a_whole() {
+    let mut doc = fixture();
+    let q = [72.0, 712.0, 200.0, 712.0, 72.0, 700.0, 200.0, 700.0];
+    let h = add_annotation(&mut doc, &new(0, Shape::TextMarkup { kind: Markup::Squiggly, quads: vec![q] }), &meta("s")).unwrap();
+    let long = [0.0, 1.0, 20_000.0, 1.0, 0.0, 0.0, 20_000.0, 0.0];
+    set_quads(&mut doc, 0, h, &vec![long; 50_000], &meta("s2")).unwrap();
+    let content = ap_content(&doc, &list(&doc, 0)[h]);
+    assert!(content.len() < 8 << 20, "the appearance is {} bytes", content.len());
+    assert_eq!(content.matches(" m\n").count(), 50_000, "every area is still drawn");
+}
+
+/// Long quads must leave every later squiggly at least one zigzag, including very short quads.
+#[test]
+fn set_quads_keeps_every_squiggly_zigzag_within_the_total_vertex_budget() {
+    let mut doc = fixture();
+    let long = [0.0, 1.0, 20_000.0, 1.0, 0.0, 0.0, 20_000.0, 0.0];
+    let short = [0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0];
+    let h = add_annotation(&mut doc, &new(0, Shape::TextMarkup { kind: Markup::Squiggly, quads: vec![long] }), &meta("s")).unwrap();
+    let mut quads = vec![long; 64];
+    quads.resize(50_000, short);
+    set_quads(&mut doc, 0, h, &quads, &meta("s2")).unwrap();
+    let content = ap_content(&doc, &list(&doc, 0)[h]);
+    let (mut paths, mut vertices) = (Vec::new(), 0usize);
+    for line in content.lines() {
+        if line.ends_with(" m") {
+            assert_eq!(vertices, 0, "the preceding path was stroked");
+            vertices = 1;
+        } else if line.ends_with(" l") {
+            vertices += 1;
+        } else if line == "S" {
+            paths.push(vertices);
+            vertices = 0;
+        }
+    }
+    assert_eq!(paths.len(), quads.len(), "every quad has its own stroked path");
+    assert_eq!(vertices, 0);
+    for (quad, vertices) in paths.iter().enumerate() {
+        assert!(*vertices >= 3, "quad {quad} has only {vertices} vertices: a squiggly needs m + 2 l");
+    }
+    let total = paths.iter().sum::<usize>();
+    assert!(total <= 200_000, "the appearance has {total} vertices, above the shared 200000 cap");
+}
+
+/// Imported annotations can exceed the range-edit limit. Refuse a redraw whose minimum
+/// zigzags cannot fit the appearance budget, preserving its existing dictionary and appearance.
+#[test]
+fn restyling_a_squiggly_refuses_more_quads_than_the_minimum_vertex_budget_allows() {
+    let short = [0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0];
+    for (count, refused) in [(66_666, false), (66_667, true)] {
+        let mut doc = fixture();
+        let h = add_annotation(&mut doc, &new(0, Shape::TextMarkup { kind: Markup::Squiggly, quads: vec![short] }), &meta("s")).unwrap();
+        let (_, r) = crate::lookup::annot_ref(&mut doc, 0, h).unwrap();
+        doc.update_dict(r, |d| d.set(b"QuadPoints".to_vec(), create::num_array(&vec![short; count].concat()))).unwrap();
+        let before = pdfcraft_cos::write_full(&doc, &Default::default()).unwrap();
+        let change = StyleChange::new(Some([0.0, 1.0, 0.0]), None, None, None);
+        let result = set_style(&mut doc, 0, h, change, &meta("restyle"));
+        assert_eq!(result.is_err(), refused, "{count} quads need {} vertices", count * 3);
+        if refused {
+            assert_eq!(pdfcraft_cos::write_full(&doc, &Default::default()).unwrap(), before, "a refused redraw changes nothing");
+        }
+    }
+}
+
+/// A restyle refused for an inline annotation (one too large to redraw, one that can't be drawn,
+/// one locked) must not promote it: no object is added and /Annots is not rewritten.
+#[test]
+fn set_style_refusal_leaves_an_inline_annotation_unpromoted() {
+    let short = [0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0];
+    let cloud = Object::Dict(Dict::from_iter([(b"S".to_vec(), Object::name("C")), (b"I".to_vec(), Object::Int(2))]));
+    let cases: [(Markup, &[u8], Object); 3] = [
+        (Markup::Squiggly, b"QuadPoints", create::num_array(&vec![short; 66_667].concat())),
+        (Markup::Highlight, b"BE", cloud),
+        (Markup::Highlight, b"F", Object::Int(crate::types::FLAG_LOCKED)),
+    ];
+    for (kind, key, value) in cases {
+        let mut doc = fixture();
+        let h = add_annotation(&mut doc, &new(0, Shape::TextMarkup { kind, quads: vec![short] }), &meta("s")).unwrap();
+        let page = page_refs(&doc).unwrap()[0];
+        let mut dict = list(&doc, 0)[h].clone();
+        dict.set(key.to_vec(), value);
+        let mut entries = annots(&doc, page);
+        entries[h] = Object::Dict(dict);
+        set_annots(&mut doc, page, entries).unwrap();
+        let mut doc = reopen(&doc);
+        let snapshot = |doc: &Document| {
+            (write_incremental(doc, &SaveOptions::default()).unwrap(), format!("{:?}", doc.get(page)), doc.object_numbers().len(), doc.is_modified())
+        };
+        let before = snapshot(&doc);
+        let change = StyleChange::new(Some([0.0, 1.0, 0.0]), None, None, None);
+        assert!(set_style(&mut doc, 0, h, change, &meta("restyle")).is_err(), "{}", String::from_utf8_lossy(key));
+        assert!(snapshot(&doc) == before, "refusing {} promoted the inline annotation", String::from_utf8_lossy(key));
+    }
+}
+
+/// Corners given around the area, clockwise or (as ISO 32000-2 Table 182 describes) counter-
+/// clockwise, are stored and drawn as the same corners in drawing order: the highlight fills
+/// the area instead of crossing itself and the underline runs along its bottom.
+#[test]
+fn set_quads_draws_perimeter_order_corners_as_the_area() {
+    // Each case: the drawing-order quad, then the same area given around it each way.
+    let level = [72.0, 712.0, 200.0, 712.0, 72.0, 700.0, 200.0, 700.0];
+    let tilted = [10.0, 30.0, 40.0, 40.0, 14.0, 18.0, 44.0, 28.0];
+    let around = |[a, b, c, d, e, f, g, h]: [f64; 8]| [[a, b, c, d, g, h, e, f], [e, f, g, h, c, d, a, b]];
+    let drawn = |quad: [f64; 8]| {
+        let mut doc = fixture();
+        let start = [72.0, 712.0, 200.0, 712.0, 72.0, 700.0, 200.0, 700.0];
+        let h = add_annotation(&mut doc, &new(0, Shape::TextMarkup { kind: Markup::Highlight, quads: vec![start] }), &meta("h")).unwrap();
+        let u = add_annotation(&mut doc, &new(0, Shape::TextMarkup { kind: Markup::Underline, quads: vec![start] }), &meta("u")).unwrap();
+        set_quads(&mut doc, 0, h, &[quad], &meta("h")).unwrap();
+        set_quads(&mut doc, 0, u, &[quad], &meta("u")).unwrap();
+        let all = list(&doc, 0);
+        let qp: Vec<f64> = all[h].get(b"QuadPoints").unwrap().as_array().unwrap().iter().map(|o| o.as_f64().unwrap()).collect();
+        (qp, ap_content(&doc, &all[h]), ap_content(&doc, &all[u]))
+    };
+    for z in [level, tilted] {
+        let expected = drawn(z);
+        for quad in around(z) {
+            assert!(drawn(quad) == expected, "{quad:?} is stored and drawn as {z:?}");
+        }
+    }
+    // Opposite first corners name no edge for the text to run along.
+    let mut doc = fixture();
+    let h = add_annotation(&mut doc, &new(0, Shape::TextMarkup { kind: Markup::Highlight, quads: vec![level] }), &meta("h")).unwrap();
+    let diagonal = [72.0, 712.0, 200.0, 700.0, 200.0, 712.0, 72.0, 700.0];
+    assert!(set_quads(&mut doc, 0, h, &[diagonal], &meta("bad")).is_err());
+}
+
+/// A tiny quad given around its area is still reordered: the sides of its corners are so small
+/// that their product underflows to zero, so the crossing test must compare signs.
+#[test]
+fn set_quads_reorders_a_tiny_perimeter_order_quad() {
+    let z = [0.0, 1e-100, 1e-100, 1e-100, 0.0, 0.0, 1e-100, 0.0];
+    let around = [0.0, 1e-100, 1e-100, 1e-100, 1e-100, 0.0, 0.0, 0.0];
+    let mut doc = fixture();
+    let start = [72.0, 712.0, 200.0, 712.0, 72.0, 700.0, 200.0, 700.0];
+    let h = add_annotation(&mut doc, &new(0, Shape::TextMarkup { kind: Markup::Highlight, quads: vec![start] }), &meta("h")).unwrap();
+    set_quads(&mut doc, 0, h, &[around], &meta("h")).unwrap();
+    let qp: Vec<f64> = list(&doc, 0)[h].get(b"QuadPoints").unwrap().as_array().unwrap().iter().map(|o| o.as_f64().unwrap()).collect();
+    assert_eq!(qp, z.to_vec(), "stored in drawing order");
+}
+
+/// Zero-area quadrilaterals, including collinear diagonals with a nonempty bounding box,
+/// never replace a markup. Reject them before even promoting an inline annotation to a reference.
+#[test]
+fn set_quads_rejects_zero_area_quads_without_changing_the_markup() {
+    let valid = [72.0, 712.0, 200.0, 712.0, 72.0, 700.0, 200.0, 700.0];
+    for inline in [false, true] {
+        let mut doc = fixture();
+        let h = add_annotation(&mut doc, &new(0, Shape::TextMarkup { kind: Markup::Highlight, quads: vec![valid] }), &meta("h")).unwrap();
+        let page = page_refs(&doc).unwrap()[0];
+        if inline {
+            let dict = list(&doc, 0)[h].clone();
+            let mut entries = annots(&doc, page);
+            entries[h] = Object::Dict(dict);
+            set_annots(&mut doc, page, entries).unwrap();
+        }
+        let snapshot = |doc: &Document| {
+            (format!("{:?}", list(doc, 0)), format!("{:?}", doc.get(page)), doc.object_numbers().len(), ap_content(doc, &list(doc, 0)[h]))
+        };
+        let before = snapshot(&doc);
+        for quads in [
+            vec![[0.0; 8]],
+            vec![[0.0, 1.0, 10.0, 1.0, 20.0, 1.0, 30.0, 1.0]],
+            vec![[1.0, 0.0, 1.0, 10.0, 1.0, 20.0, 1.0, 30.0]],
+            vec![[0.0, 0.0, 10.0, 10.0, 20.0, 20.0, 30.0, 30.0]],
+            vec![valid, [0.0; 8]],
+            vec![[0.0; 8], valid],
+            vec![[-f64::MAX, 0.0, f64::MAX, 0.0, 0.0, 1.0, 1.0, 1.0]],
+            Vec::new(),
+        ] {
+            assert!(set_quads(&mut doc, 0, h, &quads, &meta("bad")).is_err(), "inline={inline}, {quads:?}");
+            assert_eq!(snapshot(&doc), before, "no dictionary, appearance or page reference changed: {quads:?}");
+        }
+        // Area does not depend on the point order: both Z-order and perimeter-order corners
+        // span the same rectangle, and a rotated/skewed area is valid too.
+        for quad in [valid, [72.0, 712.0, 200.0, 712.0, 200.0, 700.0, 72.0, 700.0], [0.0, 0.0, 10.0, 10.0, -2.0, 2.0, 8.0, 12.0]] {
+            set_quads(&mut doc, 0, h, &[quad], &meta("good")).unwrap();
+        }
+    }
+}
+
+/// Valid geometry must not promote an inline annotation before a lock or subtype refusal.
+#[test]
+fn set_quads_refuses_inline_locked_or_non_markup_annotations_without_promotion() {
+    let q = [72.0, 712.0, 200.0, 712.0, 72.0, 700.0, 200.0, 700.0];
+    let mut changed = Vec::new();
+    for inline in [false, true] {
+        for (shape, locked) in [
+            (Shape::TextMarkup { kind: Markup::Highlight, quads: vec![q] }, true),
+            (Shape::Ink { strokes: vec![vec![[10.0, 10.0], [20.0, 20.0]]] }, false),
+            (Shape::Redact { quads: vec![q], overlay: String::new(), look: Default::default() }, false),
+        ] {
+            let mut doc = fixture();
+            let index = add_annotation(&mut doc, &new(0, shape), &meta("source")).unwrap();
+            let page = page_refs(&doc).unwrap()[0];
+            let mut dict = list(&doc, 0)[index].clone();
+            let subtype = String::from_utf8_lossy(dict.name(b"Subtype").unwrap()).into_owned();
+            if locked {
+                // Indirect flags must be checked before promotion too.
+                let flags = doc.add(Object::Int(crate::types::FLAG_LOCKED));
+                dict.set(b"F".to_vec(), Object::Ref(flags));
+            }
+            let mut entries = annots(&doc, page);
+            entries[index] = if inline { Object::Dict(dict) } else { Object::Ref(doc.add(Object::Dict(dict))) };
+            set_annots(&mut doc, page, entries).unwrap();
+            let snapshot = |doc: &Document| {
+                (
+                    pdfcraft_cos::write_full(doc, &Default::default()).unwrap(),
+                    format!("{:?}", doc.get(page)),
+                    doc.object_numbers().len(),
+                    doc.is_modified(),
+                )
+            };
+            let before = snapshot(&doc);
+            let error = set_quads(&mut doc, 0, index, &[q], &meta("refused")).unwrap_err().to_string();
+            assert!(error.contains(if locked { "locked" } else { "no text range" }), "{error}");
+            if snapshot(&doc) != before {
+                changed.push(format!("inline={inline}, subtype={subtype}, locked={locked}"));
+            }
+        }
+    }
+    assert!(changed.is_empty(), "refusal changed objects or page entries: {changed:?}");
+}
+
+/// A cloudy imported markup cannot be redrawn. Refusal must not promote an inline dictionary,
+/// rewrite either form of /Annots, allocate objects, or replace the existing appearance.
+#[test]
+fn set_quads_redraw_failure_preserves_inline_and_indirect_annotations_byte_for_byte() {
+    let q = [72.0, 712.0, 200.0, 712.0, 72.0, 700.0, 200.0, 700.0];
+    let replacement = [72.0, 700.0, 150.0, 700.0, 72.0, 688.0, 150.0, 688.0];
+    for inline in [true, false] {
+        for indirect_annots in [false, true] {
+            let mut doc = fixture();
+            let h = add_annotation(&mut doc, &new(0, Shape::TextMarkup { kind: Markup::Highlight, quads: vec![q] }), &meta("source")).unwrap();
+            let page = page_refs(&doc).unwrap()[0];
+            let mut dict = list(&doc, 0)[h].clone();
+            dict.set(b"BE".to_vec(), Object::Dict(Dict::from_iter([(b"S".to_vec(), Object::name("C")), (b"I".to_vec(), Object::Int(2))])));
+            assert!(appearance::build(&doc, &dict).is_none(), "cloudy highlight appearances are unsupported");
+            let mut entries = annots(&doc, page);
+            entries[h] = if inline { Object::Dict(dict) } else { Object::Ref(doc.add(Object::Dict(dict))) };
+            if indirect_annots {
+                let array = doc.add(Object::Array(entries));
+                doc.update_dict(page, |d| d.set(b"Annots".to_vec(), Object::Ref(array))).unwrap();
+            } else {
+                set_annots(&mut doc, page, entries).unwrap();
+            }
+            let mut doc = reopen(&doc);
+            assert!(!doc.is_modified(), "the imported fixture starts clean");
+            let snapshot = |doc: &Document| {
+                (
+                    write_incremental(doc, &SaveOptions::default()).unwrap(),
+                    format!("{:?}", doc.get(page)),
+                    doc.object_numbers().len(),
+                    ap_content(doc, &list(doc, 0)[h]),
+                    doc.is_modified(),
+                )
+            };
+            let before = snapshot(&doc);
+            assert!(matches!(set_quads(&mut doc, 0, h, &[replacement], &meta("refused")), Err(AnnotError::Unsupported(kind)) if kind == "Highlight"));
+            assert_eq!(snapshot(&doc), before, "inline={inline}, indirect Annots={indirect_annots}");
+        }
+    }
+}
+
+/// #4824: what is refused changes nothing.
+#[test]
+fn set_quads_refuses_other_comments_locked_markup_and_bad_areas() {
+    let mut doc = fixture();
+    let q = [72.0, 712.0, 200.0, 712.0, 72.0, 700.0, 200.0, 700.0];
+    let h = add_annotation(&mut doc, &new(0, Shape::TextMarkup { kind: Markup::Underline, quads: vec![q] }), &meta("h")).unwrap();
+    let ink = add_annotation(&mut doc, &new(0, Shape::Ink { strokes: vec![vec![[10.0, 10.0], [20.0, 20.0]]] }), &meta("i")).unwrap();
+    let redact =
+        add_annotation(&mut doc, &new(0, Shape::Redact { quads: vec![q], overlay: String::new(), look: Default::default() }), &meta("r")).unwrap();
+    let snapshot = |doc: &Document| format!("{:?}", list(doc, 0));
+    let before = snapshot(&doc);
+    assert!(set_quads(&mut doc, 0, ink, &[q], &meta("")).is_err(), "a drawing has no text range");
+    assert!(set_quads(&mut doc, 0, redact, &[q], &meta("")).is_err(), "a redaction's area is what is removed");
+    assert!(set_quads(&mut doc, 0, h, &[], &meta("")).is_err(), "an empty area");
+    assert!(set_quads(&mut doc, 0, h, &[[f64::NAN; 8]], &meta("")).is_err(), "a non-finite area");
+    assert!(set_quads(&mut doc, 0, h, &vec![q; 50_001], &meta("")).is_err(), "a capped number of areas");
+    assert!(set_quads(&mut doc, 0, 99, &[q], &meta("")).is_err(), "no such comment");
+    set_locked(&mut doc, 0, h, true).unwrap();
+    let locked = snapshot(&doc);
+    assert!(set_quads(&mut doc, 0, h, &[q], &meta("")).is_err(), "a locked markup");
+    assert_eq!(snapshot(&doc), locked);
+    set_locked(&mut doc, 0, h, false).unwrap();
+    assert_eq!(snapshot(&doc), before, "nothing changed");
 }
 
 #[test]
@@ -614,6 +952,56 @@ fn a_circle_goes_snug_around_its_text_and_follows_it() {
     assert!(close(frame(&doc).0, (40.0, 40.0)), "{:?}", frame(&doc));
     set_contents(&mut doc, 0, t, "4", &meta("")).unwrap();
     assert!(close(frame(&doc).0, (40.0, 40.0)) && close(frame(&doc).1, centre), "{:?}", frame(&doc));
+}
+
+fn courier_circle_fixture(contents: &str, style: &str, wide: bool) -> Document {
+    let left = if wide { 70 } else { 145 };
+    let right = 590 - left;
+    let annot = format!("<< /Type /Annot /Subtype /FreeText /Rect [{left} 610 {right} 690] {style} /BS << /W 1 >> /Contents ({contents}) >>");
+    document_of(&[
+        b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] /DR << /Font << /F1 5 0 R >> >> >> >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>",
+        b"<< /Type /Page /Parent 2 0 R /Annots [4 0 R] >>",
+        annot.as_bytes(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>",
+    ])
+}
+
+fn assert_courier_lines_fit(doc: &Document, size: u32) {
+    let doc = reopen(doc);
+    let ap = ap_content(&doc, &list(&doc, 0)[0]);
+    assert!(ap.contains(&format!("/Cour {size} Tf")), "the appearance draws the chosen face and size: {ap}");
+    let clip = ap.lines().find_map(|line| line.strip_suffix(" re W n")).expect("text clip");
+    let bottom: f64 = clip.split_whitespace().nth(1).unwrap().parse().unwrap();
+    let rows = baselines(&ap);
+    assert!(rows.iter().all(|&y| y >= bottom), "Courier baselines {rows:?} cross the text clip bottom {bottom}");
+    assert_eq!(rows.len(), 2, "both lines fit without rewrapping or disappearing");
+}
+
+#[test]
+fn a_circle_fits_the_rows_drawn_in_courier() {
+    let contents = format!("ab\n{}", "i".repeat(40));
+    for style in ["/DA (0 g /Cour 12 Tf)", "/DA (0 g /F1 12 Tf)"] {
+        let mut doc = courier_circle_fixture(&contents, style, false);
+        set_border_shape(&mut doc, 0, 0, BorderShape::Circle, &meta("")).unwrap();
+        assert_courier_lines_fit(&doc, 12);
+    }
+}
+
+#[test]
+fn a_circle_fits_the_rows_drawn_in_courier_from_default_style() {
+    let contents = format!("ab\n{}", "i".repeat(40));
+    let mut doc = courier_circle_fixture(&contents, "/DA (0 g /Helv 12 Tf) /DS (font: Courier 18pt)", true);
+    set_border_shape(&mut doc, 0, 0, BorderShape::Circle, &meta("")).unwrap();
+    assert_courier_lines_fit(&doc, 18);
+}
+
+#[test]
+fn a_circle_fits_the_rows_drawn_in_courier_after_editing() {
+    let mut doc = courier_circle_fixture("ab", "/DA (0 g /Cour 12 Tf)", false);
+    set_border_shape(&mut doc, 0, 0, BorderShape::Circle, &meta("")).unwrap();
+    set_contents(&mut doc, 0, 0, &format!("ab\n{}", "i".repeat(40)), &meta("")).unwrap();
+    assert_courier_lines_fit(&doc, 12);
 }
 
 /// A circle around a line wider than it is tall touches its text box's sides: `/RD` is 0 there,
@@ -828,6 +1216,27 @@ fn text_box_text_and_colour_changes_are_drawn() {
     assert_eq!(text(d, b"DS"), "font: Helvetica 12pt; text-align:left; color:#FF0000");
     let rc = text(d, b"RC");
     assert!(rc.starts_with("<?xml") && rc.contains("<p dir=\"ltr\">Caf\u{e9} (draft) \u{2014} 100%</p>") && rc.contains("color:#FF0000"), "{rc}");
+}
+
+/// `/RC` is XML 1.0, which has no way to write most C0 controls, U+FFFE or U+FFFF, even as character
+/// references (`Char`, XML 1.0 §2.2): the rich text leaves them out, and `/Contents` keeps them.
+#[test]
+fn text_box_rich_text_leaves_out_what_xml_cannot_hold() {
+    let xml_char = |c: char| matches!(c, '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..);
+    let mut doc = fixture();
+    let t = add_annotation(&mut doc, &new(0, Shape::TextBox { rect: [0.0, 0.0, 300.0, 100.0], font_size: 12.0 }), &meta("t")).unwrap();
+    let typed = "A\u{b}B\u{0}C\u{c}\u{1f}D\u{fffe}\u{ffff}E\r\nF & <G> \"H\" I\u{2029}\u{1d11e}\u{7f}\u{85}";
+    set_contents(&mut doc, 0, t, typed, &meta("")).unwrap();
+    let doc = reopen(&doc);
+    let d = &list(&doc, 0)[t];
+    assert_eq!(text(d, b"Contents"), typed);
+    let rc = text(d, b"RC");
+    assert!(rc.chars().all(xml_char), "{rc:?}");
+    // What XML allows is kept and escaped as before, one paragraph per line (CRLF ends one).
+    assert!(
+        rc.contains("<p dir=\"ltr\">ABCDE</p><p dir=\"ltr\">F &amp; &lt;G&gt; &quot;H&quot; I\u{2029}\u{1d11e}\u{7f}\u{85}</p></body>"),
+        "{rc:?}"
+    );
 }
 
 /// The rectangle a text box needs for `text` (the appearance's padding plus the 2 pt slack):
@@ -1191,7 +1600,7 @@ fn page_links_keep_their_zoom() {
         ("Dest", dest("FitBV", vec![Object::Int(20)]), LinkZoom::FitHeight),
         ("Dest", dest("FitR", vec![Object::Int(0), Object::Int(0), Object::Int(10), Object::Int(10)]), LinkZoom::FitPage),
         ("A", dest("XYZ", vec![null.clone(), null.clone(), Object::Real(1.5)]), LinkZoom::Percent(150.0)),
-        // A factor outside what Patronus PDF writes reads as the destination has it, not capped, so
+        // A factor outside what PdfCraft writes reads as the destination has it, not capped, so
         // it agrees with the viewer's `destination`; one whose percentage overflows stays finite.
         ("Dest", dest("XYZ", vec![null.clone(), null.clone(), Object::Real(100.0)]), LinkZoom::Percent(10000.0)),
         ("Dest", dest("XYZ", vec![null.clone(), null.clone(), Object::Real(0.005)]), LinkZoom::Percent(0.5)),
@@ -1201,7 +1610,7 @@ fn page_links_keep_their_zoom() {
         d.remove(b"Dest");
         d.remove(b"A");
         if key == "A" {
-            let mut go_to = patronuspdf_cos::Dict::new();
+            let mut go_to = pdfcraft_cos::Dict::new();
             go_to.set(b"S".to_vec(), Object::name("GoTo"));
             go_to.set(b"D".to_vec(), value);
             d.set(b"A".to_vec(), Object::Dict(go_to));
@@ -1245,7 +1654,7 @@ fn a_rewritten_link_keeps_its_own_zoom_factor() {
         let mut d = doc.get(obj).as_dict().cloned().unwrap();
         d.remove(b"Dest");
         if key == "A" {
-            let mut go_to = patronuspdf_cos::Dict::new();
+            let mut go_to = pdfcraft_cos::Dict::new();
             go_to.set(b"S".to_vec(), Object::name("GoTo"));
             go_to.set(b"D".to_vec(), xyz(pages[1], factor.clone()));
             d.set(b"A".to_vec(), Object::Dict(go_to));
@@ -1295,7 +1704,7 @@ fn an_unchanged_go_to_keeps_its_destination_and_a_new_page_keeps_its_fit() {
         let mut d = doc.get(obj).as_dict().cloned().unwrap();
         d.remove(b"Dest");
         if key == "A" {
-            let mut go_to = patronuspdf_cos::Dict::new();
+            let mut go_to = pdfcraft_cos::Dict::new();
             go_to.set(b"S".to_vec(), Object::name("GoTo"));
             go_to.set(b"D".to_vec(), value);
             d.set(b"A".to_vec(), Object::Dict(go_to));
@@ -1728,7 +2137,7 @@ fn group_of_two(text: &str) -> (Document, (usize, ObjRef), (usize, ObjRef)) {
     let mut doc = fixture();
     let primary = add_annotation(&mut doc, &new(0, Shape::Rectangle { rect: [100.0, 100.0, 200.0, 200.0] }), &meta("primary")).unwrap();
     let (_, pr) = annot_ref(&mut doc, 0, primary).unwrap();
-    doc.update_dict(pr, |d| d.set(b"Contents".to_vec(), patronuspdf_cos::PdfString::text(text))).unwrap();
+    doc.update_dict(pr, |d| d.set(b"Contents".to_vec(), pdfcraft_cos::PdfString::text(text))).unwrap();
     let member = add_annotation(&mut doc, &new(0, Shape::Oval { rect: [300.0, 300.0, 350.0, 350.0] }), &meta("member")).unwrap();
     let (_, mr) = annot_ref(&mut doc, 0, member).unwrap();
     doc.update_dict(mr, |d| {
@@ -1754,7 +2163,7 @@ fn deleting_a_primary_releases_its_subordinate() {
     let listed = s.iter().find(|s| s.name.as_deref() == Some("member")).unwrap();
     assert!(listed.parent.is_none() && listed.in_reply_to.is_none() && !listed.is_group_member(), "a comment of its own: {listed:?}");
     assert!(!s.iter().any(|s| s.name.as_deref() == Some("reply")), "the primary's reply went with it");
-    let full = patronuspdf_cos::write_full(&doc, &SaveOptions { object_streams: false, ..SaveOptions::default() }).unwrap();
+    let full = pdfcraft_cos::write_full(&doc, &SaveOptions { object_streams: false, ..SaveOptions::default() }).unwrap();
     assert!(!full.windows(19).any(|w| w == b"primary secret text"), "the deleted primary's text is not in a full save");
 }
 
@@ -1936,6 +2345,14 @@ fn restyling_a_replace_text_pair_restyles_both_members() {
     set_locked(&mut locked, 0, s, true).unwrap();
     assert!(set_style(&mut locked, 0, c, StyleChange::new(Some(green), None, None, None), &meta("")).is_err());
     assert_eq!(color(&locked, c), red.color.to_vec(), "the caret keeps its colour");
+
+    // A width takes no part of the strikeout, so one that can't be redrawn doesn't refuse it.
+    let mut cloudy = doc.clone();
+    let (_, sr) = crate::lookup::annot_ref(&mut cloudy, 0, s).unwrap();
+    let cloud = Object::Dict(Dict::from_iter([(b"S".to_vec(), Object::name("C")), (b"I".to_vec(), Object::Int(2))]));
+    cloudy.update_dict(sr, |d| d.set(b"BE".to_vec(), cloud)).unwrap();
+    assert!(!crate::draw::can_draw(&cloudy, &crate::lookup::annot_dict(&cloudy, sr)), "a cloudy strikeout can't be drawn");
+    set_style(&mut cloudy, 0, c, StyleChange::new(None, None, Some(3.0), None), &meta("")).unwrap();
 }
 
 #[test]
@@ -2052,8 +2469,8 @@ fn comments_without_appearances_get_one_for_display_only() {
     assert!(with_missing_appearances(&complete).is_none());
 }
 
-fn line_dict(coords: [f64; 4], ending: &str) -> patronuspdf_cos::Dict {
-    let mut d = patronuspdf_cos::Dict::new();
+fn line_dict(coords: [f64; 4], ending: &str) -> pdfcraft_cos::Dict {
+    let mut d = pdfcraft_cos::Dict::new();
     d.set(b"Subtype".to_vec(), Object::name("Line"));
     d.set(b"Rect".to_vec(), Object::Array([0.0, 0.0, 300.0, 300.0].into_iter().map(Object::Real).collect()));
     d.set(b"C".to_vec(), Object::Array([1.0, 0.0, 0.0].into_iter().map(Object::Real).collect()));
@@ -2064,7 +2481,7 @@ fn line_dict(coords: [f64; 4], ending: &str) -> patronuspdf_cos::Dict {
 
 #[test]
 fn malformed_optional_interior_color_does_not_hide_shape_strokes() {
-    let mut square = patronuspdf_cos::Dict::new();
+    let mut square = pdfcraft_cos::Dict::new();
     square.set(b"Subtype".to_vec(), Object::name("Square"));
     square.set(b"Rect".to_vec(), Object::Array([0.0, 0.0, 40.0, 30.0].into_iter().map(Object::Real).collect()));
     square.set(b"C".to_vec(), Object::Array([1.0, 0.0, 0.0].into_iter().map(Object::Real).collect()));
@@ -2073,7 +2490,7 @@ fn malformed_optional_interior_color_does_not_hide_shape_strokes() {
     let mut circle = square.clone();
     circle.set(b"Subtype".to_vec(), Object::name("Circle"));
 
-    let mut polygon = patronuspdf_cos::Dict::new();
+    let mut polygon = pdfcraft_cos::Dict::new();
     polygon.set(b"Subtype".to_vec(), Object::name("Polygon"));
     polygon.set(b"Rect".to_vec(), Object::Array([0.0, 0.0, 40.0, 30.0].into_iter().map(Object::Real).collect()));
     polygon.set(b"C".to_vec(), Object::Array([1.0, 0.0, 0.0].into_iter().map(Object::Real).collect()));
@@ -2082,7 +2499,7 @@ fn malformed_optional_interior_color_does_not_hide_shape_strokes() {
 
     let mut line = line_dict([0.0, 0.0, 40.0, 30.0], "None");
     line.set(b"IC".to_vec(), malformed.clone());
-    let mut polyline = patronuspdf_cos::Dict::new();
+    let mut polyline = pdfcraft_cos::Dict::new();
     polyline.set(b"Subtype".to_vec(), Object::name("PolyLine"));
     polyline.set(b"Rect".to_vec(), Object::Array([0.0, 0.0, 40.0, 30.0].into_iter().map(Object::Real).collect()));
     polyline.set(b"C".to_vec(), Object::Array([1.0, 0.0, 0.0].into_iter().map(Object::Real).collect()));
@@ -2362,7 +2779,7 @@ fn a_stamp_without_an_appearance_draws_the_stamp_it_names() {
         let content = drawn(&stamp_dict(extra));
         assert!(!content.contains("Tj") && content.contains(" re\n") && content.matches(" l\n").count() == 2, "{extra}: {content}");
     }
-    // `/C` colours the stamp, as it does Patronus PDF's own.
+    // `/C` colours the stamp, as it does PdfCraft's own.
     assert!(drawn(&stamp_dict("/Name /Final /C [1 0 1]")).contains("1 0 1 RG"));
     // The placeholder stays grey whatever the `/C`: it is not the stamp, so it takes none of its colour.
     let placeholder = drawn(&stamp_dict("/Name /MyCustomStamp /C [1 0 0]"));
@@ -2371,7 +2788,7 @@ fn a_stamp_without_an_appearance_draws_the_stamp_it_names() {
     // (restyling, flattening) still find nothing they may write.
     assert!(appearance::display_stamp(&stamp_dict("/Name /Draft /AP << /N 9 0 R >>")).is_none());
     assert!(appearance::build(&bare_doc(), &stamp_dict("/Name /Draft")).is_none());
-    assert!(appearance::display_stamp(&stamp_dict("/Name /Draft /PCStamp true")).is_none(), "Patronus PDF's own stamps are drawn by `build`");
+    assert!(appearance::display_stamp(&stamp_dict("/Name /Draft /PCStamp true")).is_none(), "PdfCraft's own stamps are drawn by `build`");
     assert!(appearance::display_stamp(&stamp_dict("/Name /Draft /Rect [5 5 5 50]")).is_none(), "no width");
 }
 
@@ -2492,7 +2909,7 @@ fn redraw_keeps_shared_annotation_appearances_and_drops_stale_alternates() {
             d.set(b"Type".to_vec(), Object::name("XObject"));
             d.set(b"Subtype".to_vec(), Object::name("Form"));
             d.set(b"BBox".to_vec(), num_array(&[0.0, 0.0, 20.0, 10.0]));
-            let r = doc.add(Object::Stream(patronuspdf_cos::Stream::from_raw(d, bytes.to_vec())));
+            let r = doc.add(Object::Stream(pdfcraft_cos::Stream::from_raw(d, bytes.to_vec())));
             entries.set(key.to_vec(), Object::Ref(r));
         }
         entries.set(b"VendorState".to_vec(), Object::name("Retained"));
@@ -2508,7 +2925,7 @@ fn redraw_keeps_shared_annotation_appearances_and_drops_stale_alternates() {
         assert_eq!(doc.resolve(source), before, "a shared AP must not change");
         for full in [false, true] {
             let bytes = if full {
-                patronuspdf_cos::write_full(&doc, &SaveOptions::default()).unwrap()
+                pdfcraft_cos::write_full(&doc, &SaveOptions::default()).unwrap()
             } else {
                 assert!(!doc.revisions().is_empty(), "incremental save needs an existing revision");
                 assert!(!doc.encryption_changed() && !doc.full_save_required(), "this edit must not require a full rewrite");
@@ -2623,7 +3040,7 @@ fn drawings_resize_by_scaling_their_strokes() {
 #[test]
 fn comment_text_the_standard_fonts_cannot_draw_is_kept_and_marked() {
     let mut doc = fixture();
-    let mark = |doc: &Document, i: usize| patronuspdf_fonts::undrawn_mark(&list(doc, 0)[i]);
+    let mark = |doc: &Document, i: usize| pdfcraft_fonts::undrawn_mark(&list(doc, 0)[i]);
     let mut boxed = new(0, Shape::TextBox { rect: [100.0, 600.0, 300.0, 650.0], font_size: 12.0 });
     boxed.contents = "签名 Ada".into();
     let t = add_annotation(&mut doc, &boxed, &meta("t")).unwrap();
@@ -2665,7 +3082,7 @@ fn comment_text_the_standard_fonts_cannot_draw_is_kept_and_marked() {
     drawn.set(b"Type".to_vec(), Object::name("XObject"));
     drawn.set(b"Subtype".to_vec(), Object::name("Form"));
     drawn.set(b"BBox".to_vec(), Object::Array([0.0, 0.0, 200.0, 30.0].iter().map(|v| Object::Real(*v)).collect()));
-    let drawn = doc.add(Object::Stream(patronuspdf_cos::Stream::from_raw(drawn, b"BT /F1 12 Tf (\x01\x02) Tj ET".to_vec())));
+    let drawn = doc.add(Object::Stream(pdfcraft_cos::Stream::from_raw(drawn, b"BT /F1 12 Tf (\x01\x02) Tj ET".to_vec())));
     let mut ap = Dict::new();
     ap.set(b"N".to_vec(), Object::Ref(drawn));
     foreign.set(b"AP".to_vec(), Object::Dict(ap));
@@ -2700,7 +3117,7 @@ fn comment_text_the_standard_fonts_cannot_draw_is_kept_and_marked() {
     assert!(shown.get(b).as_dict().unwrap().contains(b"AP"), "displayed anyway");
     assert!(!doc.get(b).as_dict().unwrap().contains(b"AP"), "the document itself is unchanged");
     set_appearance(&mut doc, b).unwrap();
-    assert_eq!(doc.get(b).as_dict().and_then(patronuspdf_fonts::undrawn_mark), Some('欢'));
+    assert_eq!(doc.get(b).as_dict().and_then(pdfcraft_fonts::undrawn_mark), Some('欢'));
     // Kept through a save.
     let doc = reopen(&doc);
     assert_eq!(text(&list(&doc, 0)[t], b"Contents"), "签名");
@@ -3042,7 +3459,7 @@ fn note_drawing(name: Option<&str>, color: [f64; 3]) -> Vec<u8> {
 }
 
 /// ISO 32000-2 §12.5.6.4, Table 175: a viewer shall provide icons for the seven standard names,
-/// and may support more. Each of the fourteen names Patronus PDF offers draws a shape of its own, so
+/// and may support more. Each of the fourteen names PdfCraft offers draws a shape of its own, so
 /// a note shows the icon it names; a name it doesn't know, and a note without one, draw `Note`
 /// (the table's default).
 #[test]
@@ -3365,7 +3782,7 @@ fn a_caption_from_rich_text_and_one_the_font_cant_draw() {
     assert!(s.windows(17).any(|w| w == b"(Dim & 50 mm <x>)"), "{}", String::from_utf8_lossy(&s));
     let cjk = table_178_line([0.0, 0.0, 100.0, 0.0], &[("Cap", Object::Bool(true)), ("Contents", Object::String(PdfString::text("長さ")))]);
     assert_eq!(crate::appearance::undrawable_text(&cjk), Some(("the line's caption", '長')));
-    // A Patronus PDF measurement's label is its caption: the comment text isn't drawn a second time.
+    // A PdfCraft measurement's label is its caption: the comment text isn't drawn a second time.
     let mut measured = cjk.clone();
     measured.set(b"PCMeasureValue".to_vec(), Object::String(PdfString::text("5 mm")));
     assert_eq!(crate::appearance::undrawable_text(&measured), None);
@@ -3419,7 +3836,7 @@ fn degenerate_and_absurd_leader_and_caption_values_do_not_panic() {
 }
 
 /// A comment's built appearance for the dictionary `body` (no `/AP`), as text, or `None` when
-/// Patronus PDF can't draw it.
+/// PdfCraft can't draw it.
 fn built(body: &str) -> Option<String> {
     let doc = document_of(&[
         b"<< /Type /Catalog /Pages 2 0 R >>",
@@ -3553,10 +3970,10 @@ fn plain_squares_and_circles_are_drawn_inside_rect_less_rd() {
     assert!(circle.starts_with("1 0 0 RG\n3 w\n183.5 150 m"), "{circle}");
 }
 
-/// The circles and rectangles Patronus PDF draws write no `/RD`, so their appearance is unchanged by
+/// The circles and rectangles PdfCraft draws write no `/RD`, so their appearance is unchanged by
 /// it: the stroke still sits half its width inside `/Rect`.
 #[test]
-fn patronuspdf_rectangles_and_ellipses_still_fill_their_rect() {
+fn pdfcraft_rectangles_and_ellipses_still_fill_their_rect() {
     let mut doc = fixture();
     let rect = [10.0, 10.0, 110.0, 60.0];
     for shape in [Shape::Rectangle { rect }, Shape::Oval { rect }] {
@@ -3588,7 +4005,7 @@ fn a_reshaped_polygon_pads_its_rect_only_for_a_drawn_cloud() {
         let i = add_annotation(&mut doc, &new(0, shape), &meta("p")).unwrap();
         let (_, r) = annot_ref(&mut doc, 0, i).unwrap();
         if let Some(intensity) = be {
-            let mut b = patronuspdf_cos::Dict::new();
+            let mut b = pdfcraft_cos::Dict::new();
             b.set(b"S".to_vec(), Object::name("C"));
             if let Some(i) = intensity {
                 b.set(b"I".to_vec(), Object::Int(i));
@@ -3615,7 +4032,7 @@ fn a_reshaped_intensity_two_cloud_stays_inside_its_rect() {
     let shape = Shape::Polygon { vertices: vec![[100.0, 100.0], [200.0, 100.0], [150.0, 200.0]], cloud: true };
     let i = add_annotation(&mut doc, &new(0, shape), &meta("p")).unwrap();
     let (_, r) = annot_ref(&mut doc, 0, i).unwrap();
-    let mut be = patronuspdf_cos::Dict::new();
+    let mut be = pdfcraft_cos::Dict::new();
     be.set(b"S".to_vec(), Object::name("C"));
     be.set(b"I".to_vec(), Object::Int(2));
     doc.update_dict(r, |d| d.set(b"BE".to_vec(), Object::Dict(be))).unwrap();
@@ -3658,7 +4075,7 @@ fn a_reshaped_polygon_has_room_for_the_border_it_is_drawn_with() {
         doc.update_dict(r, |d| {
             d.remove(b"BS");
             if border == b"BS" {
-                let mut bs = patronuspdf_cos::Dict::new();
+                let mut bs = pdfcraft_cos::Dict::new();
                 bs.set(b"W".to_vec(), width);
                 d.set(b"BS".to_vec(), Object::Dict(bs));
             } else {
@@ -3778,15 +4195,15 @@ fn a_cloud_around_a_rotated_rectangle_bulges_outwards_either_way_round() {
     }
 }
 
-/// Patronus PDF's own text boxes, typewriter text and redaction marks write `/BS` (width 0 for text
+/// PdfCraft's own text boxes, typewriter text and redaction marks write `/BS` (width 0 for text
 /// boxes and typewriter text), `/DA /Helv` and a `/DS` that agrees with it, and quadrilaterals:
 /// the default border, `/DA` fonts, `/DS` and the `/Rect` outline leave them exactly as they were.
 #[test]
-fn patronuspdf_text_boxes_and_redaction_marks_look_as_before() {
+fn pdfcraft_text_boxes_and_redaction_marks_look_as_before() {
     let mut doc = fixture();
     let mut tb = new(0, Shape::TextBox { rect: [100.0, 100.0, 220.0, 160.0], font_size: 12.5 });
     tb.style = Style { color: [0.1, 0.2, 0.3], fill: Some([1.0, 1.0, 0.8]), ..Style::default_for(&tb.shape) };
-    tb.contents = "Patronus PDF text box that wraps onto a second line".into();
+    tb.contents = "PdfCraft text box that wraps onto a second line".into();
     let t = add_annotation(&mut doc, &tb, &meta("t")).unwrap();
     let mut tw = new(0, Shape::Typewriter { rect: [100.0, 300.0, 300.0, 320.0], font_size: 10.0 });
     tw.style = Style::default_for(&tw.shape);
@@ -3798,7 +4215,7 @@ fn patronuspdf_text_boxes_and_redaction_marks_look_as_before() {
     let all = list(&doc, 0);
     assert_eq!(
         ap_content(&doc, &all[t]),
-        "1 1 0.8 rg\n100 100 120 60 re f\n100 100 120 60 re W n\nBT\n/Helv 12.5 Tf\n0.1 0.2 0.3 rg\n1 0 0 1 102 146.75 Tm (Patronus PDF text box) Tj\n1 0 0 1 102 131.75 Tm (that wraps onto a) Tj\n1 0 0 1 102 116.75 Tm (second line) Tj\nET\n"
+        "1 1 0.8 rg\n100 100 120 60 re f\n100 100 120 60 re W n\nBT\n/Helv 12.5 Tf\n0.1 0.2 0.3 rg\n1 0 0 1 102 146.75 Tm (PdfCraft text box) Tj\n1 0 0 1 102 131.75 Tm (that wraps onto a) Tj\n1 0 0 1 102 116.75 Tm (second line) Tj\nET\n"
     );
     assert_eq!(text(&all[t], b"DS"), "font: Helvetica 12.5pt; text-align:left; color:#1A334D");
     assert_eq!(ap_content(&doc, &all[w]), "100 300 200 20 re W n\nBT\n/Helv 10 Tf\n0 0 0 rg\n1 0 0 1 102 309 Tm (hello) Tj\nET\n");
@@ -3877,10 +4294,10 @@ fn new_text_is_fitted_with_the_border_the_box_is_drawn_with() {
 /// with its widths for wrapping; any other font stays Helvetica.
 #[test]
 fn free_text_da_fonts_draw_in_their_standard_face() {
-    use patronuspdf_fonts::Std14;
+    use pdfcraft_fonts::Std14;
     let width = 120.0 - 2.0 * 2.0;
     let words = "iiiiiiiiii iiiiiiiiii";
-    let lines = |face: Std14| patronuspdf_fonts::wrap_with(words, 12.0, width, |s, z| face.text_width(s, z)).len();
+    let lines = |face: Std14| pdfcraft_fonts::wrap_with(words, 12.0, width, |s, z| face.text_width(s, z)).len();
     assert_eq!((lines(Std14::Helvetica), lines(Std14::Courier)), (1, 2), "the case tells the faces apart");
     for (da, base, key, n) in [
         ("0 g /Cour 12 Tf", "Courier", "/Cour 12 Tf", 2),
@@ -3908,7 +4325,7 @@ fn thai_in_a_times_text_box_keeps_times_for_the_rest() {
     let (ap, fonts) = display_of(annot);
     assert!(!ap.contains("/Helv"), "{ap}");
     assert!(base_fonts(&fonts).contains(&"Times-Roman".to_string()), "{fonts:?}");
-    if patronuspdf_fonts::document_thai_font().is_none() {
+    if pdfcraft_fonts::document_thai_font().is_none() {
         return;
     }
     assert!(ap.contains("/PCTh1 ") && !ap.contains('?'), "the Thai is shaped: {ap}");
@@ -4091,7 +4508,7 @@ fn new_text_refits_the_box_in_its_drawn_face_and_size() {
 /// (ISO 32000-2 Table 177).
 #[test]
 fn a_colour_or_size_change_keeps_the_drawn_face() {
-    use patronuspdf_fonts::Std14;
+    use pdfcraft_fonts::Std14;
     let doc = |da: &str| {
         let annot = format!("<< /Type /Annot /Subtype /FreeText /Rect [45 500 300 700] /Contents (Hi) /DA ({da}) >>");
         document_of(&[
@@ -4191,6 +4608,21 @@ fn nums(d: &Dict, k: &[u8]) -> Vec<f64> {
 fn callout_box_of(d: &Dict) -> [f64; 4] {
     let (r, rd) = (rect(d), nums(d, b"RD"));
     [r[0] + rd[0], r[1] + rd[1], r[2] - rd[2], r[3] - rd[3]]
+}
+
+/// #10238: a smaller font size keeps a callout's text box as tall as it was, like a plain text box.
+#[test]
+fn a_callouts_font_size_change_never_shrinks_its_text_box() {
+    let (mut doc, c) = callout_fixture();
+    set_contents(&mut doc, 0, c, "one two three four five six seven eight nine ten eleven twelve", &meta("t")).unwrap();
+    let height = |doc: &Document| {
+        let b = callout_box_of(&list(doc, 0)[c]);
+        b[3] - b[1]
+    };
+    set_font_size(&mut doc, 0, c, 24.0, &meta("big")).unwrap();
+    let grown = height(&doc);
+    set_font_size(&mut doc, 0, c, 6.0, &meta("small")).unwrap();
+    assert!(height(&doc) >= grown, "the box shrank from {grown} to {}", height(&doc));
 }
 
 /// #1152: a callout's arrow point and knee move on their own, as its handles drag them (Acrobat:
@@ -4396,7 +4828,7 @@ fn summaries_give_a_callouts_points_and_text_box() {
 }
 
 /// A callout whose text box can't be read (no `/RD`, a negative inset, or no box left inside
-/// `/Rect`) lists no points either, as `patronuspdf_render::inspect` does: `set_points` refuses it.
+/// `/Rect`) lists no points either, as `pdfcraft_render::inspect` does: `set_points` refuses it.
 #[test]
 fn summaries_give_no_callout_points_without_a_text_box() {
     for rd in [None, Some([-1.0, 0.0, 0.0, 0.0]), Some([0.0, 0.0, 0.0, 1000.0])] {
@@ -4547,9 +4979,11 @@ fn every_callout_edit_keeps_four_or_six_numbers() {
 
 /// Review on #4094: a `/CL` that is neither four nor six finite numbers (two, three, five or eight
 /// numbers, an infinite or not-a-number value, an empty array, a nested array, a name or a string)
-/// is not a callout line Patronus PDF can reshape. No edit panics, the arrow point and knee are
-/// refused, and none writes a `/CL` of another length: resizing leaves it as it was and moving
-/// shifts its numbers in place. A `/CL` held as an indirect object is read as the line it is.
+/// is not a callout line PdfCraft can reshape. No edit panics, the arrow point and knee are
+/// refused, and none writes a `/CL` of another length: resizing leaves it as it was, and moving
+/// writes a numeric array back shifted (same length) but refuses a nested array, a name or a
+/// string with an error and leaves the line as it was. A `/CL` held as an indirect object is read
+/// as the line it is.
 #[test]
 fn a_hostile_callout_line_is_never_rewritten_into_another_shape() {
     let reals = |v: &[f64]| Object::Array(v.iter().map(|x| Object::Real(*x)).collect());
@@ -4580,8 +5014,13 @@ fn a_hostile_callout_line_is_never_rewritten_into_another_shape() {
         assert_eq!((s.points.len(), s.text_box), (0, None), "{what}: nothing to drag");
         let _ = set_rect(&mut doc, 0, c, [300.0, 580.0, 520.0, 640.0], &meta("r"));
         assert!(same(&doc), "{what}: resizing leaves it as it was");
-        let _ = move_annotation(&mut doc, 0, c, 20.0, -15.0, &meta("m"));
-        assert_eq!(list(&doc, 0)[c].get(b"CL").and_then(Object::as_array).map(Vec::len), len, "{what}: moved in place");
+        let moved = move_annotation(&mut doc, 0, c, 20.0, -15.0, &meta("m"));
+        let refused = cl.as_array().is_none_or(|a| a.iter().any(|x| x.as_f64().is_none()));
+        assert_eq!(moved.is_err(), refused, "{what}: only a line with a non-number entry is refused");
+        if refused {
+            assert!(same(&doc), "{what}: a refused move leaves it as it was");
+        }
+        assert_eq!(list(&doc, 0)[c].get(b"CL").and_then(Object::as_array).map(Vec::len), len, "{what}: length preserved");
         reopen(&doc);
     }
     // Held as an indirect object, a six-number line is a callout line like any other.
@@ -4662,6 +5101,37 @@ fn pop_ups_open_close_and_move_and_are_reported() {
     set_annots(&mut doc, p, list).unwrap();
     let listed = summaries(&doc).into_iter().find(|s| s.index == note).unwrap();
     assert_eq!(listed.popup, Some(PopupInfo { rect: [150.0, 100.0, 290.0, 200.0], open: false }), "listed through {via:?}");
+}
+
+/// #7434: a comment nobody wrote in is saved without `/Contents`, as Acrobat saves a highlight
+/// without a note. macOS Preview marks a markup comment that has the key, even empty, as
+/// holding a note. Clearing a comment's text removes the key, and its summary reads no text
+/// either way.
+#[test]
+fn a_comment_without_text_is_saved_without_contents() {
+    let mut doc = fixture();
+    let quads = vec![[20.0, 200.0, 120.0, 200.0, 20.0, 190.0, 120.0, 190.0]];
+    let highlight = |doc: &mut Document, contents: &str, id: &str| {
+        let shape = Shape::TextMarkup { kind: Markup::Highlight, quads: quads.clone() };
+        add_annotation(doc, &NewAnnotation { contents: contents.into(), ..new(0, shape) }, &meta(id)).unwrap()
+    };
+    let plain = highlight(&mut doc, "", "h1");
+    let noted = highlight(&mut doc, "hello", "h2");
+    let saved = list(&reopen(&doc), 0);
+    assert_eq!(saved[plain].get(b"Contents"), None, "a highlight without a note");
+    assert_eq!(text(&saved[noted], b"Contents"), "hello");
+
+    // A note opened on it (a double-click) gives it a pop-up; still no text, so still no key.
+    set_popup(&mut doc, 0, plain, None, Some(true), &meta("h1")).unwrap();
+    let popup = summaries(&doc).into_iter().find(|s| s.index == plain).unwrap().popup;
+    assert_eq!(popup.map(|p| p.open), Some(true), "the pop-up is open");
+    assert_eq!(list(&reopen(&doc), 0)[plain].get(b"Contents"), None, "with an open pop-up");
+
+    set_contents(&mut doc, 0, noted, "", &meta("h2")).unwrap();
+    assert_eq!(list(&reopen(&doc), 0)[noted].get(b"Contents"), None, "its text cleared");
+    for index in [plain, noted] {
+        assert_eq!(summaries(&doc).into_iter().find(|s| s.index == index).unwrap().contents, None);
+    }
 }
 
 /// #2137 review: a pop-up that is not the mark's own is neither reported as its pop-up nor
@@ -4750,6 +5220,46 @@ fn a_pop_up_rect_with_reversed_corners_is_put_in_order_and_a_huge_one_is_none() 
     assert!(given.open && given.rect.iter().all(|v| v.is_finite()), "{given:?}");
 }
 
+/// A cloudy polygon whose finite but absurd vertices (1e300) used to draw 20,000 bumps of 300-digit
+/// numbers each: a ~40 MB appearance stream built on every redraw of a hostile file.
+#[test]
+fn cloudy_polygon_with_absurd_vertices_stays_small() {
+    for big in [1e300, 1e15, f64::MAX] {
+        let ops = built(&format!(
+            "<< /Type /Annot /Subtype /Polygon /Rect [0 0 300 300] /C [1 0 0] /Vertices [0 0 {big:.0} 0 {big:.0} {big:.0} 0 {big:.0}] /BE << /S /C /I 1 >> >>"
+        ))
+        .unwrap_or_else(|| panic!("{big}: no appearance was built"));
+        assert!(ops.len() < 1_000_000, "{big}: {} bytes of appearance stream", ops.len());
+        // The fallback is the plain outline: one move, three straight edges, a close and no curves.
+        let count = |op: &str| ops.lines().filter(|l| l.split(' ').next_back() == Some(op)).count();
+        assert_eq!((count("m"), count("l"), count("c")), (1, 3, 0), "{big}: not the straight outline: {ops}");
+        assert!(ops.lines().any(|l| l == "h"), "{big}: the outline is not closed");
+    }
+    // A circle's outline has up to 20,000 points, so it falls back to the plain four-arc ellipse
+    // instead. The last box is one whose corners add up to more than a double holds.
+    for [lo, hi] in [[0.0, 1e15], [0.0, 1e50], [0.0, 1e150], [0.0, 1e300], [1e308, 1.2e308]] {
+        let ops = built(&format!("<< /Type /Annot /Subtype /Circle /Rect [{lo:.0} {lo:.0} {hi:.0} {hi:.0}] /C [1 0 0] /BE << /S /C /I 1 >> >>"))
+            .unwrap_or_else(|| panic!("{hi}: no appearance was built"));
+        assert!(ops.len() < 1_000_000, "{hi}: {} bytes of appearance stream", ops.len());
+        let count = |op: &str| ops.lines().filter(|l| l.split(' ').next_back() == Some(op)).count();
+        assert_eq!((count("m"), count("l"), count("c")), (1, 0, 4), "{hi}: not the plain ellipse: {ops}");
+        assert!(!ops.contains("inf") && !ops.contains("NaN"), "{hi}: not numbers: {ops}");
+    }
+}
+
+/// The cloud is lost only past the coordinate limit: at it, either side of zero, the bumps stay.
+#[test]
+fn a_cloud_is_drawn_up_to_the_coordinate_limit_and_not_past_it() {
+    let limit = appearance::MAX_CLOUD_COORD;
+    let curves = |x: f64| appearance::cloud_path(&[(0.0, 0.0), (x, 0.0), (0.0, 100.0)], 6.0).lines().filter(|l| l.ends_with(" c")).count();
+    for x in [limit, -limit] {
+        assert!(curves(x) > 0, "{x}: no bumps");
+    }
+    for x in [limit.next_up(), -limit.next_up(), f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        assert_eq!(curves(x), 0, "{x}: bumps");
+    }
+}
+
 #[test]
 fn freehand_highlight_is_compatible_ink_with_marker_blending() {
     let shape = Shape::FreehandHighlight { strokes: vec![vec![[20.0, 100.0], [120.0, 100.0]]] };
@@ -4807,7 +5317,7 @@ fn freehand_highlight_is_compatible_ink_with_marker_blending() {
 }
 
 /// A drawing whose /InkList lists one stroke array over and over is refused once its points
-/// pass the cap, counted as each stroke is resolved, before they are collected or scaled.
+/// pass the cap, counted as each stroke is resolved, before they are collected, scaled or moved.
 #[test]
 fn ink_points_are_counted_as_strokes_resolve() {
     let numbers: String = (0..2000).map(|k| format!(" {}", k % 100)).collect();
@@ -4833,6 +5343,12 @@ fn ink_points_are_counted_as_strokes_resolve() {
         other => panic!("refused: {other:?}"),
     }
     match erase_ink(&mut doc, 0, 0, &[[1.0, 1.0]], 1.0, &meta("")) {
+        Err(AnnotError::Invalid(m)) => assert!(m.contains("more than 1000000 points"), "{m}"),
+        other => panic!("refused: {other:?}"),
+    }
+    // Moving copies every stroke into the comment's own `/InkList`, so the same cap bounds it:
+    // the move is refused before the translated strokes are built.
+    match move_annotation(&mut doc, 0, 0, 1.0, 1.0, &meta("")) {
         Err(AnnotError::Invalid(m)) => assert!(m.contains("more than 1000000 points"), "{m}"),
         other => panic!("refused: {other:?}"),
     }
@@ -5147,7 +5663,7 @@ fn text_markup_whose_quads_reach_past_its_rect_is_drawn_over_them() {
 }
 
 /// The box widens over the quads the markup is drawn over, read as every `/QuadPoints` reader
-/// reads them (`patronuspdf_geom::quad_points::usable_quads`): an indirect array or entry is
+/// reads them (`pdfcraft_geom::quad_points::usable_quads`): an indirect array or entry is
 /// followed, and a malformed quad or trailing partial one is skipped while the others still widen
 /// the box, so what is drawn is not cut to `/Rect`.
 #[test]
@@ -5409,6 +5925,107 @@ fn a_stroke_that_reaches_onto_the_page_from_points_off_it_widens_the_box() {
     assert_eq!(nums_of(&shown[0], b"Rect"), [10.0, 10.0, 203.0, 400.0]);
 }
 
+/// A callout's leader line (`/CL`, ISO 32000-2 Table 177) outside its `/Rect` is drawn: the
+/// display copy's `/Rect` and `/BBox` take in the line and its arrow, and `/RD` grows with them
+/// so the text box stays where it was. A text box or typewriter text that carries a `/CL`
+/// ("meaningful only if IT is FreeTextCallout") draws no leader line and keeps its `/Rect`. A
+/// restyle saves the wider `/Rect` and `/RD`, and drawing it again changes neither.
+#[test]
+fn a_callout_line_past_its_rect_is_drawn_and_the_text_box_keeps_its_place() {
+    let callout: &[u8] = b"<< /Type /Annot /Subtype /FreeText /IT /FreeTextCallout /Rect [100 100 250 200] /RD [5 30 5 10] /CL [20 280 60 240 100 150] /LE /OpenArrow /BS << /W 2 >> /C [1 1 0] /DA (0 g /Helv 10 Tf) /Contents (callout) >>";
+    let (doc, display) = displayed(&[
+        callout,
+        b"<< /Type /Annot /Subtype /FreeText /IT /FreeTextTypeWriter /Rect [100 300 250 400] /CL [50 50 300 600] /LE /OpenArrow /DA (0 g /Helv 10 Tf) /Contents (typed) >>",
+    ]);
+    let shown = list(&display, 0);
+    // Half the width (1) and the arrow (6 + 3 × 2) past the line's top-left point (20, 280).
+    assert_eq!(nums_of(&shown[0], b"Rect"), [7.0, 100.0, 250.0, 293.0], "the callout's /Rect takes in its line");
+    assert_eq!(ap_bbox(&display, &shown[0]), nums_of(&shown[0], b"Rect"));
+    assert_eq!(nums_of(&shown[0], b"RD"), [98.0, 30.0, 5.0, 103.0], "/RD grows by what /Rect grew");
+    let content = ap_content(&display, &shown[0]);
+    assert!(content.contains("20 280 m\n60 240 l\n100 150 l\nS"), "the leader line: {content}");
+    assert!(content.contains("1 1 0 rg\n105 130 140 60 re f"), "the text box is where /Rect less /RD put it: {content}");
+    assert_eq!(nums_of(&list(&doc, 0)[0], b"Rect"), [100.0, 100.0, 250.0, 200.0], "the source document is unchanged");
+    assert_eq!(nums_of(&shown[1], b"Rect"), [100.0, 300.0, 250.0, 400.0], "typewriter text keeps its /Rect");
+    let typed = ap_content(&display, &shown[1]);
+    assert!(!typed.contains("50 50 m"), "and draws no leader line: {typed}");
+
+    let mut doc = document_of(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>",
+        b"<< /Type /Page /Parent 2 0 R /Annots [4 0 R] >>",
+        callout,
+    ]);
+    for _ in 0..2 {
+        set_style(&mut doc, 0, 0, StyleChange::new(Some([0.0, 0.0, 1.0]), None, None, None), &meta("")).unwrap();
+        let saved = reopen(&doc);
+        let shown = list(&saved, 0);
+        assert_eq!(nums_of(&shown[0], b"Rect"), [7.0, 100.0, 250.0, 293.0], "the saved /Rect takes in the line");
+        assert_eq!(nums_of(&shown[0], b"RD"), [98.0, 30.0, 5.0, 103.0], "and the saved /RD keeps the text box");
+        assert_eq!(ap_bbox(&saved, &shown[0]), nums_of(&shown[0], b"Rect"));
+    }
+}
+
+/// #10237: `/IT` may be given by reference (ISO 32000-2 §7.3.10). A callout whose `/IT` is an
+/// indirect `/FreeTextCallout` is drawn as the same callout written directly is, on display and
+/// when restyled: its `/Rect`, `/BBox` and `/RD` take in the leader line rather than clip it. A
+/// text box with no `/IT`, and typewriter text whether its `/IT` is direct or not, keep their
+/// `/Rect` and draw no leader line.
+#[test]
+fn a_callout_whose_intent_is_given_by_reference_takes_in_its_leader_line() {
+    let rect = [100.0, 100.0, 250.0, 200.0];
+    // The leader line's far end, (20, 280), lies outside `rect`.
+    let annot = |it: &str| {
+        format!(
+            "<< /Type /Annot /Subtype /FreeText {it} /Rect [100 100 250 200] /RD [5 30 5 10] /CL [20 280 60 240 100 150] /LE /OpenArrow /BS << /W 2 >> /C [1 1 0] /DA (0 g /Helv 10 Tf) /Contents (callout) >>"
+        )
+    };
+    // Object 5 is the name an `/IT 5 0 R` points at.
+    let doc_with = |it: &str, named: &[u8]| {
+        let annot = annot(it);
+        document_of(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>",
+            b"<< /Type /Page /Parent 2 0 R /Annots [4 0 R] >>",
+            annot.as_bytes(),
+            named,
+        ])
+    };
+    let shown = |doc: &Document| {
+        let display = with_missing_appearances(doc).expect("the callout needs an appearance");
+        let d = list(&display, 0).remove(0);
+        (nums_of(&d, b"Rect"), nums_of(&d, b"RD"), ap_bbox(&display, &d), ap_content(&display, &d))
+    };
+    let holds_line = |r: &[f64]| r.len() == 4 && r[0] <= 20.0 && r[3] >= 280.0;
+
+    let direct = shown(&doc_with("/IT /FreeTextCallout", b"/FreeTextCallout"));
+    let indirect = shown(&doc_with("/IT 5 0 R", b"/FreeTextCallout"));
+    assert!(holds_line(&direct.0), "the direct callout's /Rect takes in its line: {:?}", direct.0);
+    assert!(holds_line(&indirect.0), "and so does the indirect one's: {:?}", indirect.0);
+    assert_eq!(indirect, direct, "the indirect callout is drawn as the direct one is");
+
+    // A restyle saves what is drawn.
+    let restyled = |it: &str| {
+        let mut doc = doc_with(it, b"/FreeTextCallout");
+        set_style(&mut doc, 0, 0, StyleChange::new(Some([0.0, 0.0, 1.0]), None, None, None), &meta("")).unwrap();
+        let saved = reopen(&doc);
+        let d = list(&saved, 0).remove(0);
+        (nums_of(&d, b"Rect"), nums_of(&d, b"RD"), ap_bbox(&saved, &d))
+    };
+    let (direct, indirect) = (restyled("/IT /FreeTextCallout"), restyled("/IT 5 0 R"));
+    assert!(holds_line(&indirect.0), "the saved /Rect takes in the line: {:?}", indirect.0);
+    assert_eq!(indirect.2, indirect.0, "and so does the saved /BBox");
+    assert_eq!(indirect, direct, "the restyled indirect callout is saved as the direct one is");
+
+    // No leader line is drawn, so none widens the box.
+    for (it, named) in [("", b"null".as_slice()), ("/IT /FreeTextTypeWriter", b"null"), ("/IT 5 0 R", b"/FreeTextTypeWriter")] {
+        let (got, _, bbox, content) = shown(&doc_with(it, named));
+        assert_eq!(got, rect, "{it:?} keeps its /Rect");
+        assert_eq!(bbox, rect, "{it:?} keeps its /BBox");
+        assert!(!content.contains("20 280 m"), "{it:?} draws no leader line: {content}");
+    }
+}
+
 /// A cached display appearance was drawn for its page's crop box: once the crop box grows, the
 /// next refresh draws the annotation again for the larger region.
 #[test]
@@ -5482,7 +6099,7 @@ fn thai_in_fill_sign_text_and_text_boxes_is_drawn_from_the_thai_face() {
         Shape::Typewriter { rect: [100.0, 700.0, 300.0, 716.0], font_size: 24.0 },
         Shape::TextBox { rect: [100.0, 400.0, 400.0, 430.0], font_size: 30.0 },
     ];
-    if patronuspdf_fonts::document_thai_font().is_none() {
+    if pdfcraft_fonts::document_thai_font().is_none() {
         for shape in shapes {
             let err = add_annotation(&mut doc, &item(shape), &meta("t")).unwrap_err();
             assert!(matches!(&err, AnnotError::Undrawable(m) if m.contains("Thai") && m.contains("CRAFT_FONTS_DIR")), "{err:?}");
@@ -5493,13 +6110,13 @@ fn thai_in_fill_sign_text_and_text_boxes_is_drawn_from_the_thai_face() {
         assert_eq!(text(&list(&doc, 0)[t], b"Contents"), "hello");
         return;
     }
-    let reach = patronuspdf_fonts::shaped_text::thai_reach;
+    let reach = pdfcraft_fonts::shaped_text::thai_reach;
     let (lo, hi) = (reach("ฎู").unwrap()[0], reach("น้ำ").unwrap()[1]);
     for (shape, size) in shapes.into_iter().zip([24.0, 30.0]) {
         let t = add_annotation(&mut doc, &item(shape), &meta("t")).unwrap();
         let doc = reopen(&doc);
         let d = &list(&doc, 0)[t];
-        assert_eq!((text(d, b"Contents").as_str(), patronuspdf_fonts::undrawn_mark(d)), (thai, None));
+        assert_eq!((text(d, b"Contents").as_str(), pdfcraft_fonts::undrawn_mark(d)), (thai, None));
         let content = ap_content(&doc, d);
         assert!(!content.contains('?') && content.contains("/PCTh1 "), "{content}");
         // The glyphs and the text they stand for are objects of the saved file.
@@ -5694,4 +6311,187 @@ endstream",
     assert!(page.contains(b"AAPL:PPK") && page.contains(b"AAPL:PPKHash"));
     assert!(list(&doc, 0)[0].contains(b"AAPL:AKExtras"));
     assert!(doc.repair_log().is_empty(), "{:?}", doc.repair_log());
+}
+
+/// Geometry stored as indirect objects (`/Rect 5 0 R`) is valid. Moving the comment moves it,
+/// writes direct arrays, and leaves the shared source object as it was.
+#[test]
+fn moving_a_comment_with_indirect_geometry_moves_it() {
+    let mut doc = fixture();
+    let (_, annot) = annot_ref(&mut doc, 1, 0).unwrap();
+    let rect = doc.add(num_array(&[100.0, 100.0, 200.0, 150.0]));
+    let quads = doc.add(num_array(&[100.0, 150.0, 200.0, 150.0, 100.0, 100.0, 200.0, 100.0]));
+    doc.update_dict(annot, |d| {
+        d.set(b"Rect".to_vec(), Object::Ref(rect));
+        d.set(b"QuadPoints".to_vec(), Object::Ref(quads));
+    })
+    .unwrap();
+    let mut doc = reopen(&doc);
+
+    move_annotation(&mut doc, 1, 0, 10.0, -20.0, &meta("m")).unwrap();
+    let moved = list(&doc, 1)[0].clone();
+    let numbers = |key: &[u8]| -> Vec<f64> { doc.resolve(moved.get(key).unwrap()).as_array().unwrap().iter().map(|o| o.as_f64().unwrap()).collect() };
+    assert_eq!(numbers(b"Rect"), [110.0, 80.0, 210.0, 130.0]);
+    assert_eq!(numbers(b"QuadPoints"), [110.0, 130.0, 210.0, 130.0, 110.0, 80.0, 210.0, 80.0]);
+    let source: Vec<f64> = doc.get(rect).as_array().unwrap().iter().map(|o| o.as_f64().unwrap()).collect();
+    assert_eq!(source, [100.0, 100.0, 200.0, 150.0], "the source object is unchanged");
+}
+
+/// Geometry that is there but cannot be read as numbers refuses the move before anything is
+/// written: no number shifts and no `/M` is stamped, so the caller never reports a move that did
+/// not happen. A null entry is absent (ISO 32000-2 §7.3.9), so it is skipped like a missing one.
+#[test]
+fn moving_a_comment_with_unreadable_geometry_is_refused() {
+    let cases = [
+        ("a value that is not an array", Object::String(PdfString::literal(b"nope".to_vec()))),
+        ("a non-number element", Object::Array(vec![Object::Real(10.0), Object::Null, Object::Real(50.0), Object::Real(50.0)])),
+        ("a reference to no object", Object::Ref(ObjRef::new(9999, 0))),
+    ];
+    for (label, bad) in cases {
+        let mut doc = fixture();
+        let (_, annot) = annot_ref(&mut doc, 1, 0).unwrap();
+        doc.update_dict(annot, |d| d.set(b"Rect".to_vec(), bad.clone())).unwrap();
+        match move_annotation(&mut doc, 1, 0, 10.0, -20.0, &meta("m")) {
+            Err(AnnotError::Invalid(m)) => assert!(m.contains("/Rect"), "{label}: {m}"),
+            other => panic!("{label}: expected Invalid, got {other:?}"),
+        }
+        let d = &list(&doc, 1)[0];
+        assert!(d.get(b"M").is_none(), "{label}: no modification date was written");
+        assert_eq!(d.get(b"Rect"), Some(&bad), "{label}: /Rect is as it was");
+    }
+
+    // The pop-up's `/Rect` is read before either dictionary is written, so a broken one refuses
+    // the whole move.
+    let mut doc = fixture();
+    let (_, annot) = annot_ref(&mut doc, 1, 0).unwrap();
+    let mut popup = Dict::new();
+    popup.set(b"Rect".to_vec(), Object::String(PdfString::literal(b"nope".to_vec())));
+    let popup = doc.add(Object::Dict(popup));
+    doc.update_dict(annot, |d| d.set(b"Popup".to_vec(), Object::Ref(popup))).unwrap();
+    match move_annotation(&mut doc, 1, 0, 10.0, -20.0, &meta("m")) {
+        Err(AnnotError::Invalid(m)) => assert!(m.contains("/Rect"), "{m}"),
+        other => panic!("a broken pop-up: expected Invalid, got {other:?}"),
+    }
+    assert!(list(&doc, 1)[0].get(b"M").is_none(), "the comment was not touched");
+    let kept = doc.get(popup);
+    assert_eq!(kept.as_dict().unwrap().get(b"Rect"), Some(&Object::String(PdfString::literal(b"nope".to_vec()))));
+
+    // A null `/Rect` is absent, not broken: the comment has no rectangle to move, and the rest of
+    // its geometry still moves.
+    let mut doc = fixture();
+    let (_, annot) = annot_ref(&mut doc, 1, 0).unwrap();
+    let quads = doc.add(num_array(&[100.0, 150.0, 200.0, 150.0, 100.0, 100.0, 200.0, 100.0]));
+    doc.update_dict(annot, |d| {
+        d.set(b"Rect".to_vec(), Object::Null);
+        d.set(b"QuadPoints".to_vec(), Object::Ref(quads));
+    })
+    .unwrap();
+    move_annotation(&mut doc, 1, 0, 10.0, -20.0, &meta("m")).unwrap();
+    let moved = list(&doc, 1)[0].clone();
+    let numbers: Vec<f64> = doc.resolve(moved.get(b"QuadPoints").unwrap()).as_array().unwrap().iter().map(|o| o.as_f64().unwrap()).collect();
+    assert_eq!(numbers, [110.0, 130.0, 210.0, 130.0, 110.0, 80.0, 210.0, 80.0]);
+}
+
+/// Direct and live indirect `null` entries in geometry, `/InkList` and pop-up `/Rect` are all
+/// treated as absent (ISO 32000-2 §7.3.9) and skipped when moving, while dangling, freed or
+/// stale-generation references are still refused.
+#[test]
+fn moving_a_comment_skips_direct_and_indirect_null_entries_but_refuses_dangling_refs() {
+    let rect_nums = |d: &Dict| -> Vec<f64> { d.get(b"Rect").unwrap().as_array().unwrap().iter().map(|o| o.as_f64().unwrap()).collect() };
+    let setup_rect = |doc: &mut Document, annot: ObjRef| {
+        doc.update_dict(annot, |d| d.set(b"Rect".to_vec(), num_array(&[100.0, 100.0, 200.0, 150.0]))).unwrap();
+    };
+    let check_ok = |doc: &mut Document, label: &str| {
+        move_annotation(doc, 1, 0, 10.0, -20.0, &meta("m")).unwrap_or_else(|e| panic!("{label}: {e:?}"));
+        let moved = &list(doc, 1)[0];
+        assert_eq!(rect_nums(moved), [110.0, 80.0, 210.0, 130.0], "{label}: /Rect moved");
+        assert!(moved.get(b"M").is_some(), "{label}: /M stamped");
+    };
+    let check_err = |doc: &mut Document, label: &str, needle: &str| {
+        match move_annotation(doc, 1, 0, 10.0, -20.0, &meta("m")) {
+            Err(AnnotError::Invalid(m)) => assert!(m.contains(needle), "{label}: {m}"),
+            other => panic!("{label}: expected Invalid, got {other:?}"),
+        }
+        let d = &list(doc, 1)[0];
+        assert_eq!(rect_nums(d), [100.0, 100.0, 200.0, 150.0], "{label}: /Rect unchanged");
+        assert!(d.get(b"M").is_none(), "{label}: /M absent");
+    };
+
+    // 1. Geometry entry (`/QuadPoints`): direct null, in-memory indirect null, reopened indirect
+    // null, and a 2-hop indirect chain to null all allow `/Rect` to move.
+    for (label, reopen_first, chained) in [
+        ("direct null", false, false),
+        ("indirect null (overlay)", false, false),
+        ("indirect null (reopened)", true, false),
+        ("chained indirect null", true, true),
+    ] {
+        let mut doc = fixture();
+        let (_, annot) = annot_ref(&mut doc, 1, 0).unwrap();
+        setup_rect(&mut doc, annot);
+        let value = if label == "direct null" {
+            Object::Null
+        } else {
+            let null_obj = doc.add(Object::Null);
+            let target = if chained { doc.add(Object::Ref(null_obj)) } else { null_obj };
+            Object::Ref(target)
+        };
+        doc.update_dict(annot, |d| d.set(b"QuadPoints".to_vec(), value)).unwrap();
+        let mut doc = if reopen_first { reopen(&doc) } else { doc };
+        check_ok(&mut doc, label);
+    }
+
+    // Dangling, stale-generation and freed references on `/QuadPoints` are refused without moving.
+    for bad_kind in ["dangling", "stale-gen", "freed"] {
+        let mut doc = fixture();
+        let (_, annot) = annot_ref(&mut doc, 1, 0).unwrap();
+        setup_rect(&mut doc, annot);
+        let null_obj = doc.add(Object::Null);
+        let bad_ref = match bad_kind {
+            "dangling" => ObjRef::new(9999, 0),
+            "stale-gen" => ObjRef::new(null_obj.num, null_obj.generation + 1),
+            _ => {
+                doc.free(null_obj);
+                null_obj
+            }
+        };
+        doc.update_dict(annot, |d| d.set(b"QuadPoints".to_vec(), Object::Ref(bad_ref))).unwrap();
+        check_err(&mut doc, bad_kind, "/QuadPoints");
+    }
+
+    // 2. Ink entry (`/InkList`): direct null and reopened indirect null skip, dangling refuses.
+    for (label, indirect, dangling) in [("direct null", false, false), ("indirect null (reopened)", true, false), ("dangling ref", false, true)] {
+        let mut doc = fixture();
+        let (_, annot) = annot_ref(&mut doc, 1, 0).unwrap();
+        setup_rect(&mut doc, annot);
+        let value = if dangling {
+            Object::Ref(ObjRef::new(9999, 0))
+        } else if indirect {
+            Object::Ref(doc.add(Object::Null))
+        } else {
+            Object::Null
+        };
+        doc.update_dict(annot, |d| d.set(b"InkList".to_vec(), value)).unwrap();
+        let mut doc = if indirect { reopen(&doc) } else { doc };
+        if dangling { check_err(&mut doc, label, "/InkList") } else { check_ok(&mut doc, label) }
+    }
+
+    // 3. Pop-up entry (pop-up `/Rect`): direct null and reopened indirect null skip, dangling refuses.
+    for (label, indirect, dangling) in [("direct null", false, false), ("indirect null (reopened)", true, false), ("dangling ref", false, true)] {
+        let mut doc = fixture();
+        let (_, annot) = annot_ref(&mut doc, 1, 0).unwrap();
+        setup_rect(&mut doc, annot);
+        let popup_rect = if dangling {
+            Object::Ref(ObjRef::new(9999, 0))
+        } else if indirect {
+            Object::Ref(doc.add(Object::Null))
+        } else {
+            Object::Null
+        };
+        let mut popup = Dict::new();
+        popup.set(b"Rect".to_vec(), popup_rect);
+        let popup = doc.add(Object::Dict(popup));
+        doc.update_dict(annot, |d| d.set(b"Popup".to_vec(), Object::Ref(popup))).unwrap();
+        let mut doc = if indirect { reopen(&doc) } else { doc };
+        if dangling { check_err(&mut doc, label, "/Rect") } else { check_ok(&mut doc, label) }
+    }
 }

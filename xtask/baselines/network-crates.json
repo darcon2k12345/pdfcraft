@@ -3,72 +3,84 @@
     "crate": "patronuspdf-cli",
     "name": "hyper",
     "reachable": true,
-    "path": "patronuspdf-cli -> patronuspdf-engine -> patronuspdf-print -> craft-print -> winprint -> reqwest -> hyper"
+    "path": "patronuspdf-cli -> craft -> craft-print -> winprint -> reqwest -> hyper"
   },
   {
     "crate": "patronuspdf-cli",
     "name": "reqwest",
     "reachable": true,
-    "path": "patronuspdf-cli -> patronuspdf-engine -> patronuspdf-print -> craft-print -> winprint -> reqwest"
+    "path": "patronuspdf-cli -> craft -> craft-print -> winprint -> reqwest"
   },
   {
     "crate": "patronuspdf-cli",
     "name": "socket2",
     "reachable": true,
-    "path": "patronuspdf-cli -> patronuspdf-engine -> patronuspdf-print -> craft-print -> winprint -> reqwest -> hyper-util -> socket2"
+    "path": "patronuspdf-cli -> craft -> craft-platform -> wasm-bindgen-futures -> tokio -> socket2"
   },
   {
     "crate": "patronuspdf-cli",
     "name": "tokio",
     "reachable": true,
-    "path": "patronuspdf-cli -> patronuspdf-engine -> patronuspdf-print -> craft-print -> winprint -> reqwest -> tokio"
+    "path": "patronuspdf-cli -> craft -> craft-platform -> wasm-bindgen-futures -> tokio"
+  },
+  {
+    "crate": "patronuspdf-cli",
+    "name": "ureq",
+    "reachable": true,
+    "path": "patronuspdf-cli -> craft -> craft-update -> ureq"
   },
   {
     "crate": "patronuspdf-automation",
     "name": "hyper",
     "reachable": true,
-    "path": "patronuspdf-automation -> patronuspdf-engine -> patronuspdf-print -> craft-print -> winprint -> reqwest -> hyper"
+    "path": "patronuspdf-automation -> craft -> craft-print -> winprint -> reqwest -> hyper"
   },
   {
     "crate": "patronuspdf-automation",
     "name": "reqwest",
     "reachable": true,
-    "path": "patronuspdf-automation -> patronuspdf-engine -> patronuspdf-print -> craft-print -> winprint -> reqwest"
+    "path": "patronuspdf-automation -> craft -> craft-print -> winprint -> reqwest"
   },
   {
     "crate": "patronuspdf-automation",
     "name": "socket2",
     "reachable": true,
-    "path": "patronuspdf-automation -> patronuspdf-engine -> patronuspdf-print -> craft-print -> winprint -> reqwest -> hyper-util -> socket2"
+    "path": "patronuspdf-automation -> craft -> craft-platform -> wasm-bindgen-futures -> tokio -> socket2"
   },
   {
     "crate": "patronuspdf-automation",
     "name": "tokio",
     "reachable": true,
-    "path": "patronuspdf-automation -> patronuspdf-engine -> patronuspdf-print -> craft-print -> winprint -> reqwest -> tokio"
+    "path": "patronuspdf-automation -> craft -> craft-platform -> wasm-bindgen-futures -> tokio"
+  },
+  {
+    "crate": "patronuspdf-automation",
+    "name": "ureq",
+    "reachable": true,
+    "path": "patronuspdf-automation -> craft -> craft-update -> ureq"
   },
   {
     "crate": "patronuspdf-engine",
     "name": "hyper",
     "reachable": true,
-    "path": "patronuspdf-engine -> patronuspdf-print -> craft-print -> winprint -> reqwest -> hyper"
+    "path": "patronuspdf-engine -> patronuspdf-print -> winprint -> reqwest -> hyper"
   },
   {
     "crate": "patronuspdf-engine",
     "name": "reqwest",
     "reachable": true,
-    "path": "patronuspdf-engine -> patronuspdf-print -> craft-print -> winprint -> reqwest"
+    "path": "patronuspdf-engine -> patronuspdf-print -> winprint -> reqwest"
   },
   {
     "crate": "patronuspdf-engine",
     "name": "socket2",
     "reachable": true,
-    "path": "patronuspdf-engine -> patronuspdf-print -> craft-print -> winprint -> reqwest -> hyper-util -> socket2"
+    "path": "patronuspdf-engine -> patronuspdf-print -> winprint -> reqwest -> hyper-util -> socket2"
   },
   {
     "crate": "patronuspdf-engine",
     "name": "tokio",
     "reachable": true,
-    "path": "patronuspdf-engine -> patronuspdf-print -> craft-print -> winprint -> reqwest -> tokio"
+    "path": "patronuspdf-engine -> patronuspdf-print -> winprint -> reqwest -> tokio"
   }
 ]

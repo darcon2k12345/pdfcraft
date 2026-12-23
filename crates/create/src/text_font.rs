@@ -10,7 +10,7 @@ use patronuspdf_fonts::{helvetica_width, literal, win_ansi};
 use crate::CreateError;
 
 /// The bundled face, Regular.
-fn face() -> Option<&'static patronuspdf_fonts::CraftFont> {
+fn face() -> Option<&'static patronuspdf_fonts::EmbeddedFace> {
     patronuspdf_fonts::document_latin_fonts(false).into_iter().next()
 }
 
