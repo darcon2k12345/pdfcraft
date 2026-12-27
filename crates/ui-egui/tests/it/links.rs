@@ -80,18 +80,14 @@ fn settled<'a>(h: &'a mut Harness<'static, PatronusPdfApp>, label: &'a str) -> e
 }
 
 #[test]
-fn about_dialog_has_contributors_and_models_tabs() {
+fn about_dialog_omits_contributors_and_models_tabs() {
     let mut h = harness(|app| app.set_option(&egui::Context::default(), "dialog", "about").unwrap());
-    settled(&mut h, "Contributors").click();
-    // The owner is always in the compiled-in credits (contributors/contributors.json), shown by username.
-    settled(&mut h, "@echelon");
-    settled(&mut h, "Table").click();
-    settled(&mut h, "PRs");
-    settled(&mut h, "Display name").click();
-    settled(&mut h, "Brandon Thomas");
-    settled(&mut h, "Models").click();
-    h.run_steps(4);
-    assert!(h.query_all_by_label("Anthropic").count() >= 1);
+    settled(&mut h, "Request Support");
+    settled(&mut h, "Copy version info");
+    assert!(h.query_all_by_label("Contributors").next().is_none(), "Contributors tab must not be shown");
+    assert!(h.query_all_by_label("Models").next().is_none(), "Models tab must not be shown");
+    assert!(h.query_all_by_label("AI Models").next().is_none(), "AI Models tab must not be shown");
+    assert!(h.query_all_by_label("Anthropic").next().is_none(), "AI model credits must not be shown");
 }
 
 #[test]

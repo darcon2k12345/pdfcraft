@@ -105,7 +105,6 @@ mod app;
 pub(crate) mod brand;
 pub(crate) mod colour_picker;
 pub mod confined_files;
-pub(crate) mod credits_data;
 pub mod fonts;
 mod frame_guard;
 mod hooks;
