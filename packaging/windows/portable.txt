@@ -24,7 +24,7 @@ stick. To offer it in Settings > Apps > Default apps, open PowerShell in this fo
   Set-Item -Path "$c\Patronus PDF.Portable\shell\open\command" -Value "`"$exe`" `"%1`""
   New-ItemProperty -Path "$c\.pdf\OpenWithProgids" -Name Patronus PDF.Portable -Value "" -PropertyType String -Force | Out-Null
   New-ItemProperty -Path $cap -Name ApplicationName -Value "Patronus PDF (portable)" -PropertyType String -Force | Out-Null
-  New-ItemProperty -Path $cap -Name ApplicationDescription -Value "Open-source PDF workbench" -PropertyType String -Force | Out-Null
+  New-ItemProperty -Path $cap -Name ApplicationDescription -Value "Patronus PDF workbench" -PropertyType String -Force | Out-Null
   New-ItemProperty -Path "$cap\FileAssociations" -Name .pdf -Value Patronus PDF.Portable -PropertyType String -Force | Out-Null
   New-ItemProperty -Path "HKCU:\Software\RegisteredApplications" -Name "Patronus PDF (portable)" -Value "Software\Patronus PDF.Portable\Capabilities" -PropertyType String -Force | Out-Null
 

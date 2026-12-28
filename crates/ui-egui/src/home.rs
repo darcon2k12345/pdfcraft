@@ -172,7 +172,7 @@ pub fn show(app: &mut PatronusPdfApp, ui: &mut egui::Ui) {
         .pinned_title(tl!("Folders").to_string())
         .section(StartPlace::BeforeRecent, |ui, _| {
             let _ = Text::new(tl!("Welcome to Patronus PDF").to_string()).role(TypeRole::Display).show(ui);
-            let _ = Text::new(tl!("An open-source PDF workbench — local, private, and scriptable.").to_string()).show(ui);
+            let _ = Text::new(tl!("A PDF workbench — local, private, and scriptable.").to_string()).show(ui);
         });
     if community_card {
         screen = screen.section(StartPlace::BeforeRecent, |ui, _| {

@@ -27,13 +27,10 @@ const COPY_LINK: &str = "patronuspdf:copy-version-info";
 /// Request Support link with the Copy version info action after it. `version` is the one the
 /// running app gives for itself, so the window shows the version that Copy version info copies.
 fn info(version: Option<&str>) -> AboutInfo {
-    let info = AboutInfo::new(
-        "Patronus PDF",
-        tl!("A clean-room, open-source PDF application written in Rust. MIT OR Apache-2.0."),
-        patronuspdf_engine::build_info::version_reported(version),
-    )
-    .mark(AboutImage::svg("Patronus", MARK))
-    .built_with("Rendering: hayro (bootstrap) · UI: egui · Icons: Lucide (ISC) · Fonts: Inter, JetBrains Mono, Dancing Script (OFL)");
+    let info =
+        AboutInfo::new("Patronus PDF", tl!("A native PDF application written in Rust."), patronuspdf_engine::build_info::version_reported(version))
+            .mark(AboutImage::svg("Patronus", MARK))
+            .built_with("Rendering: hayro (bootstrap) · UI: egui · Icons: Lucide (ISC) · Fonts: Inter, JetBrains Mono, Dancing Script (OFL)");
     let copy = AboutLink::new(tl!("Copy version info").to_string(), COPY_LINK).icon(IconId::new("copy"));
     info.links(
         patronuspdf_engine::links::LINKS
@@ -164,6 +161,8 @@ mod tests {
     #[test]
     fn about_community_links_keep_their_icons_and_destinations() {
         let info = super::info(None);
+        let blurb = info.blurb.as_str().to_ascii_lowercase();
+        assert!(!blurb.contains("open-source") && !blurb.contains("open source"), "About blurb must not mention open source: {blurb}");
         assert_eq!(info.links.len(), patronuspdf_engine::links::LINKS.len() + 1);
         for (shown, expected) in info.links.iter().zip(patronuspdf_engine::links::LINKS) {
             assert_eq!(shown.url, expected.url);
