@@ -123,7 +123,7 @@
         <RegistryValue Root="HKMU" Key="Software\Classes\Applications\patronuspdf.exe\SupportedTypes" Name=".pdf" Value="" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\Applications\patronuspdf.exe\shell\open\command" Value="&quot;[#PatronusPdfExe]&quot; &quot;%1&quot;" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Patronus PDF\Capabilities" Name="ApplicationName" Value="Patronus PDF" Type="string" />
-        <RegistryValue Root="HKMU" Key="Software\Patronus PDF\Capabilities" Name="ApplicationDescription" Value="Open-source PDF workbench" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Patronus PDF\Capabilities" Name="ApplicationDescription" Value="Patronus PDF workbench" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Patronus PDF\Capabilities" Name="ApplicationIcon" Value="[#PatronusPdfExe],0" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Patronus PDF\Capabilities\FileAssociations" Name=".pdf" Value="Patronus PDF.Document" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\RegisteredApplications" Name="Patronus PDF" Value="Software\Patronus PDF\Capabilities" Type="string" />
