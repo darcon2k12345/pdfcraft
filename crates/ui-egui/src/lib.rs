@@ -13,15 +13,8 @@
 /// prompt shows both, and an AppImage's menu entry gets the icon.
 #[cfg(not(target_arch = "wasm32"))]
 pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
-    id: "patronuspdf",
-    name: "Patronus PDF",
-    repo: "darcon2k12345/pdfcraft",
-    former_ids: &["pdfcraft", "printcraft"],
-    former_names: &["PdfCraft", "PrintCraft"],
-    developer: "Patronus",
-    bundle_id_override: Some("com.patronus.patronuspdf"),
     icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/com.patronus.patronuspdf.png")),
-    accent: Some([0xe0, 0x40, 0x44]),
+    accent: Some([0xb7, 0x02, 0x28]),
     ..craft::update::suite::PDFCRAFT
 };
 
@@ -214,7 +207,7 @@ struct PendingOpen {
     after_open: Option<patronuspdf_render::RemoteDestination>,
     recovered: Option<craft::platform::autosave::RecoveryEntry>,
     then: Option<&'static str>,
-    display_override: Option<(craft::pages::PageDisplay, bool)>,
+    display_override: Option<state::LaunchView>,
     /// An answer taken from the queue and kept back for later (a password prompt waiting for an
     /// earlier file's password retry).
     ready: Option<open_worker::ResultKind>,
@@ -229,6 +222,8 @@ struct PendingOpen {
 struct PendingDestination {
     doc: DocId,
     name: String,
+    /// A launch with a zoom asked for it: the place is shown at the view's zoom, not the destination's own.
+    keep_zoom: bool,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -279,6 +274,8 @@ pub struct PatronusPdfApp {
     /// The interface language signature status captions were last drawn in.
     pub(crate) status_captions_lang: Option<i18n::Lang>,
     pub views: Vec<DocView>,
+    /// The last pass that drew the Pages panel, for any document: switching or closing tabs doesn't open it again.
+    pub(crate) pages_panel_pass: u64,
     pub(crate) closed_tabs: Vec<String>,
     /// Browser-styled tab groups for document tabs.
     pub tab_groups: Vec<tab_group::TabGroup>,
@@ -561,8 +558,12 @@ pub struct PatronusPdfApp {
     /// Explicit CLI layout waits for flagged launch opens, never targeting restored tabs.
     #[cfg(not(target_arch = "wasm32"))]
     launch_layout: Option<(craft::pages::PageDisplay, bool)>,
+    /// The last successful launch open, which an explicit layout goes to once all launch files settle.
     #[cfg(not(target_arch = "wasm32"))]
     launch_display_target: Option<DocId>,
+    /// Saved groups of session files skipped because a named launch will open them.
+    #[cfg(not(target_arch = "wasm32"))]
+    launch_groups: Vec<(String, last_session::OpenGroup)>,
     /// The file picks asked of the host's file service and not answered yet.
     pub(crate) picks: app::picks::Picks,
     /// Where a save that asks first (Save As, a replace question) stands. The web saves through the
@@ -628,6 +629,8 @@ pub struct PatronusPdfApp {
     pub(crate) close_guard_dialog: Option<craft::ui::dialog::DialogId>,
     /// Original values and document revision for the editable Properties tabs.
     pub(crate) props_session: Option<properties_session::Draft>,
+    /// The rows of Properties ▸ Fonts, read by the dialog each pass: the fonts are read when that tab is shown.
+    pub(crate) props_fonts: std::sync::Arc<std::sync::Mutex<Vec<craft::ui::patterns::form_dialogs::PropertyRow>>>,
     /// Summarize Comments: sort order.
     pub summary_sort: patronuspdf_engine::SummarySort,
     /// The Summarize Comments dialog, while it is open.
@@ -778,6 +781,13 @@ pub struct PatronusPdfApp {
     /// Tabs opened from a PDF attachment. They have no file of their own, so an embedding page
     /// is asked for a new one on every Save: it cannot tell their bytes from the outer file's.
     pub(crate) attachment_tabs: std::collections::HashSet<DocId>,
+    /// The "Recognize text" steps Edit ran by itself, in any open document. Undoing one says how
+    /// to get the text back, since Edit won't read the page again and the user never asked for it
+    /// (#6655). Kept by the step's identity, which stays the same while older steps are dropped
+    /// and in every view of the document. Marks of steps no open document holds any more are
+    /// let go when the next automatic recognition is recorded, not before (a step id is never
+    /// reused, so a stale mark matches nothing).
+    pub(crate) auto_ocr_steps: Vec<patronuspdf_engine::HistoryStep>,
     /// The native menu bar (macOS), while it is installed; the in-window bar shows otherwise.
     pub(crate) native_menu: Option<craft::menu::NativeMenu>,
     /// The in-window menu bar's model, kept across passes so its revision moves only when a menu changed.
@@ -854,6 +864,9 @@ pub struct PatronusPdfApp {
     /// Remove hidden information, while it is open.
     pub hidden_draft: Option<HiddenDraft>,
     pub print_draft: PrintDraft,
+    /// The picture each page placed on the print preview's sheet is drawn with, last pass. Tests read it to check that
+    /// a document's preview shows its own pages (#9169).
+    pub print_preview_pictures: Vec<Option<egui::TextureId>>,
     /// The style new text gets (Edit a PDF ▸ Format text).
     pub text_style: patronuspdf_engine::AddedText,
     /// PDF font resource names are local to a document and page.
@@ -867,8 +880,8 @@ pub struct PatronusPdfApp {
     pub(crate) document_fonts: Option<files::InstalledFonts>,
     /// The installed fonts being listed off the UI thread.
     pub(crate) font_scan: Queue<(), Vec<patronuspdf_engine::text_fonts::FontFile>>,
-    /// Web or mailto links the app asked the system to open, waiting for the pass that hands them
-    /// to the runtime.
+    /// Web links the app asked the system to open, waiting for the pass that hands them to the
+    /// runtime.
     pub(crate) pending_urls: Vec<String>,
     /// Desktop hook to open `mailto:` URLs with the OS email client rather than a web browser.
     pub(crate) mailto_opener: Option<MailtoOpener>,

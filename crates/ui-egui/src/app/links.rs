@@ -150,7 +150,7 @@ impl PatronusPdfApp {
             self.named_destinations.submit(id, craft::host::queue::Priority::VISIBLE, move |_| {
                 patronuspdf_render::named_destination(bytes, password.as_deref(), &looked_up)
             });
-            self.pending_destinations.push(PendingDestination { doc: id, name });
+            self.pending_destinations.push(PendingDestination { doc: id, name, keep_zoom: false });
             None
         }
         #[cfg(target_arch = "wasm32")]
@@ -164,7 +164,11 @@ impl PatronusPdfApp {
             let Some(at) = self.pending_destinations.iter().position(|pending| pending.doc == done.key) else { continue };
             let pending = self.pending_destinations.remove(at);
             if let Some(index) = self.views.iter().position(|view| view.id == pending.doc) {
+                let kept = pending.keep_zoom.then(|| (self.views[index].fit(), self.views[index].zoom()));
                 self.show_destination_at(index, found_destination(done.result, pending.name));
+                if let Some((fit, zoom)) = kept {
+                    self.views[index].keep_zoom_at_destination(fit, zoom);
+                }
             }
         }
     }
@@ -186,16 +190,16 @@ impl PatronusPdfApp {
         }
     }
 
+    /// Open a web link in the system browser (a new `noopener` tab on the web). Only for
+    /// Patronus PDF's own links; an address that came from a document goes through
+    /// [`Self::request_document_url`]. This runs outside a pass, so the URL waits on
+    /// `pending_urls` and the frame opens it through the runtime.
     /// Install a native handler for `mailto:` links so the desktop app launches the user's
     /// default email client instead of routing through a web browser.
     pub fn set_mailto_opener(&mut self, opener: impl Fn(&str) -> bool + 'static) {
         self.mailto_opener = Some(Box::new(opener));
     }
 
-    /// Open a web or mailto link in the system's default application (a new `noopener` tab on
-    /// the web for non-mailto links). Only for Patronus PDF's own links; an address that came
-    /// from a document goes through [`Self::request_document_url`]. This runs outside a pass, so
-    /// the URL waits on `pending_urls` and the frame opens it through the runtime.
     pub fn open_url(&mut self, url: &str) {
         self.pending_urls.push(url.to_string());
     }

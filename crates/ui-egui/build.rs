@@ -156,9 +156,10 @@ fn generate(json: &Value, people: &toml::Table) -> String {
             .or_else(|| if synced { c.get("github_name").and_then(Value::as_str) } else { None });
         let _ = writeln!(
             o,
-            "        Contributor::new({login:?}){}{}.counts({}, {}).lines({}, {}).binary({}, {}).active({}, {}),",
+            "        Contributor::new({login:?}){}{}.profile({:?}).counts({}, {}).lines({}, {}).binary({}, {}).active({}, {}),",
             name("display_name", display),
             name("real_name", field("real_name")),
+            format!("https://github.com/{login}"),
             n(&c, "prs"),
             n(&c, "commits"),
             n(&c, "lines_added"),
