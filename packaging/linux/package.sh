@@ -48,7 +48,7 @@ case "$ARCH" in
   aarch64 | arm64) ARCH=aarch64; DEB_ARCH=arm64 ;;
   *) echo "unsupported architecture $ARCH" >&2; exit 2 ;;
 esac
-export PATRONUSPDF_MAINTAINER="${PATRONUSPDF_MAINTAINER:-Patronus PDF maintainers <patronuspdf@storyteller.ai>}"
+export PATRONUSPDF_MAINTAINER="${PATRONUSPDF_MAINTAINER:-Patronus <support@patronusuk.com>}"
 IS_NIGHTLY=0
 if [[ "${PATRONUSPDF_BUILD_CHANNEL:-}" == nightly-v1 || "$VERSION" == *-nightly* ]]; then
   IS_NIGHTLY=1
@@ -348,7 +348,7 @@ APPRUN
   # fetch only the blocks that changed in a newer release, through the .zsync published next to
   # each AppImage on GitHub Releases. `latest` is the newest published release that is not a
   # pre-release. A fork's builds point at its own releases through GITHUB_REPOSITORY.
-  REPO="${GITHUB_REPOSITORY:-storytold/pdfcraft}"
+  REPO="${GITHUB_REPOSITORY:-darcon2k12345/pdfcraft}"
   if [[ "$IS_NIGHTLY" = 0 ]]; then
     UPDATE_INFO="gh-releases-zsync|${REPO%%/*}|${REPO#*/}|latest|patronuspdf-*-linux-$ARCH.AppImage.zsync"
   else
