@@ -7,7 +7,7 @@
   <project_license>MIT OR Apache-2.0</project_license>
   <name>Patronus PDF</name>
   <summary>Read, organize, combine, split and secure PDFs</summary>
-  <developer id="ai.storyteller">
+  <developer id="com.patronus">
     <name>Patronus</name>
   </developer>
   <description>
@@ -19,10 +19,9 @@
   <launchable type="desktop-id">com.patronus.patronuspdf.desktop</launchable>
   <icon type="stock">com.patronus.patronuspdf</icon>
   <!-- Only url types known to appstream 0.15 (Ubuntu 22.04, where CI validates): no vcs-browser. -->
-  <url type="homepage">https://github.com/darcon2k12345/pdfcraft</url>
-  <url type="bugtracker">https://github.com/storytold/pdfcraft/issues</url>
-  <url type="help">https://github.com/storytold/pdfcraft</url>
-  <url type="contact">mailto:support@patronusuk.com</url>
+  <url type="homepage">https://patronusuk.com</url>
+  <url type="help">https://patronusuk.com</url>
+  <url type="contact">https://patronusuk.com</url>
   <categories>
     <category>Office</category>
     <category>Viewer</category>
