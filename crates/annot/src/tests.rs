@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use pdfcraft_cos::{Document, ObjRef, Object, SaveOptions, write_incremental};
+use patronuspdf_cos::{Document, ObjRef, Object, SaveOptions, write_incremental};
 
 use super::modify::text_box_of;
 use super::*;
@@ -143,7 +143,7 @@ fn every_tool_creates_a_drawable_comment() {
 }
 
 /// #260 (page 7): Acrobat draws an Ink annotation as a smooth curve through its `/InkList`
-/// points, where PdfCraft drew straight segments between them. Three or more points now make a
+/// points, where Patronus PDF drew straight segments between them. Three or more points now make a
 /// Catmull-Rom spline through every point (as cubic Béziers); two points stay a line, one a dot.
 #[test]
 fn ink_strokes_are_smooth_curves_through_their_points() {
@@ -292,7 +292,7 @@ fn a_state_model_without_a_state_is_the_default_state() {
     let next = set_review_state(&mut doc, 0, 0, ReviewState::Accepted, "Bob", &meta("next")).unwrap();
     assert_eq!(list(&doc, 0)[next].reference(b"IRT"), Some(r));
 
-    // A model PdfCraft doesn't know isn't a state: a status replying to such a reply is about
+    // A model Patronus PDF doesn't know isn't a state: a status replying to such a reply is about
     // that reply, not about the comment, so Bob's next change on the comment starts afresh.
     let mut doc = fixture();
     let other = add_reply(&mut doc, 0, 0, "", "Ann", &meta("other")).unwrap();
@@ -525,12 +525,12 @@ fn restyling_a_squiggly_refuses_more_quads_than_the_minimum_vertex_budget_allows
         let h = add_annotation(&mut doc, &new(0, Shape::TextMarkup { kind: Markup::Squiggly, quads: vec![short] }), &meta("s")).unwrap();
         let (_, r) = crate::lookup::annot_ref(&mut doc, 0, h).unwrap();
         doc.update_dict(r, |d| d.set(b"QuadPoints".to_vec(), create::num_array(&vec![short; count].concat()))).unwrap();
-        let before = pdfcraft_cos::write_full(&doc, &Default::default()).unwrap();
+        let before = patronuspdf_cos::write_full(&doc, &Default::default()).unwrap();
         let change = StyleChange::new(Some([0.0, 1.0, 0.0]), None, None, None);
         let result = set_style(&mut doc, 0, h, change, &meta("restyle"));
         assert_eq!(result.is_err(), refused, "{count} quads need {} vertices", count * 3);
         if refused {
-            assert_eq!(pdfcraft_cos::write_full(&doc, &Default::default()).unwrap(), before, "a refused redraw changes nothing");
+            assert_eq!(patronuspdf_cos::write_full(&doc, &Default::default()).unwrap(), before, "a refused redraw changes nothing");
         }
     }
 }
@@ -679,7 +679,7 @@ fn set_quads_refuses_inline_locked_or_non_markup_annotations_without_promotion()
             set_annots(&mut doc, page, entries).unwrap();
             let snapshot = |doc: &Document| {
                 (
-                    pdfcraft_cos::write_full(doc, &Default::default()).unwrap(),
+                    patronuspdf_cos::write_full(doc, &Default::default()).unwrap(),
                     format!("{:?}", doc.get(page)),
                     doc.object_numbers().len(),
                     doc.is_modified(),
@@ -1526,6 +1526,135 @@ fn stamps_draw_their_label_and_by_line() {
     assert!(StampKind::ALL.iter().all(|k| k.size().0 >= 80.0));
 }
 
+/// Where a stamp's text line starts and ends, from its appearance's `content`; the line ends in Helvetica.
+fn stamp_line_ends(content: &str) -> [f64; 2] {
+    let line = &content[content.find("/Helv ").expect("a line")..];
+    let size: f64 = line.split(' ').nth(1).unwrap().parse().unwrap();
+    let x = |shown: &str| shown.split(' ').next().unwrap().parse::<f64>().unwrap();
+    let last = line.rsplit("1 0 0 1 ").next().unwrap();
+    // The ellipsis of a cut line is one WinAnsi byte, which isn't UTF-8.
+    let text = last[last.find('(').unwrap() + 1..last.rfind(')').unwrap()].replace('\u{FFFD}', "…");
+    [x(line.split("1 0 0 1 ").nth(1).unwrap()), x(last) + patronuspdf_fonts::helvetica_width(&text, size)]
+}
+
+/// A name in any script the build's faces have is drawn on a dynamic or custom stamp, never as `?`,
+/// and the line stays centred inside the stamp however long the name or narrow the stamp (#10955).
+#[test]
+fn a_stamp_line_draws_names_outside_winansi_and_fits_the_stamp() {
+    let long = "Bartholomew ".repeat(20);
+    let mut names = vec!["Ada", "Łukasz Dvořak", "Дмитрий Иванов", "Łukasz 'Лев' Ada", long.trim()];
+    if patronuspdf_fonts::document_thai_font().is_some() {
+        names.extend(["ผู้ใช้งาน", "Łukasz ผู้ใช้งาน Ada"]);
+    }
+    let at = "1:37 pm, Dec 24, 2026";
+    let mut doc = fixture();
+    let picture = doc.add(Object::Dict(Dict::new()));
+    for name in names {
+        let line = format!("By {name} at {at}");
+        for width in [160.0, 90.0] {
+            let rect = [100.0, 100.0, 100.0 + width, 142.0];
+            let dynamic = Shape::Stamp { rect, stamp: StampKind::DynApproved, by: Some(line.clone()) };
+            let custom = Shape::CustomStamp { rect, name: "Logo".into(), picture, image: true, size: (width, 32.0), line: Some(line.clone()) };
+            for shape in [dynamic, custom] {
+                let new = NewAnnotation { page: 0, style: Style::default_for(&shape), shape, contents: String::new(), author: name.into() };
+                let i = add_annotation(&mut doc, &new, &meta("s")).unwrap();
+                let reopened = reopen(&doc);
+                let d = &list(&reopened, 0)[i];
+                let content = ap_content(&reopened, d);
+                assert!(!content.contains('?') && content.contains(at) && patronuspdf_fonts::undrawn_mark(d).is_none(), "{name}: {content}");
+                let [left, right] = stamp_line_ends(&content);
+                assert!(rect[0] < left && right < rect[2], "{name}: {left}..{right} in {rect:?}");
+                assert!((left + right - rect[0] - rect[2]).abs() < 1.0, "{name}: {left}..{right} is centred in {rect:?}");
+            }
+        }
+    }
+}
+
+/// The size and text of the line of a dynamic stamp `width` by `height` signed by `name`; `None`
+/// when it has no line.
+fn dynamic_stamp_line(name: &str, width: f64, height: f64) -> Option<(f64, String)> {
+    let shape = Shape::Stamp {
+        rect: [100.0, 100.0, 100.0 + width, 100.0 + height],
+        stamp: StampKind::DynApproved,
+        by: Some(format!("By {name} at 10:37 pm, Dec 24, 2026")),
+    };
+    let mut doc = fixture();
+    let new = NewAnnotation { page: 0, style: Style::default_for(&shape), shape, contents: String::new(), author: name.into() };
+    let i = add_annotation(&mut doc, &new, &meta("s")).unwrap();
+    let content = ap_content(&doc, &list(&doc, 0)[i]);
+    let line = &content[content.find("/Helv ")?..];
+    let size = line.split(' ').nth(1)?.parse().ok()?;
+    Some((size, line[line.find('(')? + 1..line.rfind(')')?].replace('\u{FFFD}', "…")))
+}
+
+/// A stamp's line that shrinks to a size one can still read is shown whole, and the date stays in
+/// one that is cut, however narrow the stamp (#10955).
+#[test]
+fn a_stamp_line_is_cut_only_when_too_small_to_read() {
+    let (new_width, new_height) = StampKind::DynApproved.size();
+    let forty_eight = "Abcdefg ".repeat(6);
+    // A new stamp, a narrow one, and one enlarged so that its usual size is large.
+    for (name, width, height) in [(forty_eight.trim(), new_width, new_height), ("Ada Lovelace", 60.0, 42.0), (forty_eight.trim(), 300.0, 400.0)] {
+        let (_, line) = dynamic_stamp_line(name, width, height).expect("a line");
+        assert_eq!(line, format!("By {name} at 10:37 pm, Dec 24, 2026"), "{width}x{height}");
+    }
+    let long = "Bartholomew ".repeat(20);
+    for width in [new_width, 60.0, 40.0, 20.0] {
+        let (size, line) = dynamic_stamp_line(long.trim(), width, 42.0).expect("a line");
+        assert!(size > 0.0 && line.starts_with("By Bart") && line.contains('…'), "{width}: {size} {line}");
+        assert!(line.ends_with(" at 10:37 pm, Dec 24, 2026"), "{width}: {line}");
+    }
+    assert_eq!(dynamic_stamp_line("Ada", 12.0, 42.0), None, "no room: no line, rather than one at size 0 or mirrored");
+}
+
+/// A stamp is marked for a character drawn as `?`, and only for one that is drawn: a line with no
+/// room, or one whose cut removed the character, was reported too (review on #11067).
+#[test]
+fn a_stamp_is_marked_only_for_a_character_it_draws() {
+    let long = "Bartholomew ".repeat(10);
+    let (cut_out, kept) = (format!("{long}王 {long}"), format!("王 {long}{long}"));
+    // The name, the stamp's displayed size, and whether its line shows a `?`.
+    let cases = [("王", 160.0, 42.0, true), ("王", 3.0, 42.0, false), (&cut_out, 160.0, 42.0, false), (&kept, 160.0, 42.0, true)];
+    for turn in [0, 90, 180] {
+        let mut doc = fixture();
+        let page = page_ref(&doc, 0).unwrap();
+        doc.update_dict(page, |d| d.set(b"Rotate".to_vec(), Object::Int(turn))).unwrap();
+        let picture = doc.add(Object::Stream(patronuspdf_cos::Stream::from_raw(Dict::new(), Vec::new())));
+        for (name, width, height, shown) in cases {
+            let (w, h) = if turn == 90 { (height, width) } else { (width, height) };
+            let rect = [100.0, 100.0, 100.0 + w, 100.0 + h];
+            let line = format!("By {name} at 10:37 pm, Dec 24, 2026");
+            let dynamic = Shape::Stamp { rect, stamp: StampKind::DynApproved, by: Some(line.clone()) };
+            let custom = Shape::CustomStamp { rect, name: "Logo".into(), picture, image: true, size: (width, 32.0), line: Some(line) };
+            for shape in [dynamic, custom] {
+                let new = NewAnnotation { page: 0, style: Style::default_for(&shape), shape, contents: String::new(), author: "Ada".into() };
+                let i = add_annotation(&mut doc, &new, &meta("s")).unwrap();
+                let d = &list(&doc, 0)[i];
+                let case = format!("{name}, {width} wide, turned {turn}: {}", ap_content(&doc, d));
+                assert_eq!(ap_content(&doc, d).contains('?'), shown, "{case}");
+                assert_eq!(patronuspdf_fonts::undrawn_mark(d), shown.then_some('王'), "{case}");
+            }
+        }
+    }
+}
+
+/// A stamp keeps its drawing when it is resized, so one made too narrow for its line has room for it
+/// later: it can still be restyled, which draws the line and marks it.
+#[test]
+fn a_widened_stamp_that_had_no_line_can_be_restyled() {
+    let stamp =
+        Shape::Stamp { rect: [100.0, 100.0, 112.0, 142.0], stamp: StampKind::DynApproved, by: Some("By 王 at 10:37 pm, Dec 24, 2026".into()) };
+    let mut doc = fixture();
+    let new = NewAnnotation { page: 0, style: Style::default_for(&stamp), shape: stamp, contents: String::new(), author: "王".into() };
+    let i = add_annotation(&mut doc, &new, &meta("s")).unwrap();
+    set_rect(&mut doc, 0, i, [100.0, 100.0, 260.0, 142.0], &meta("")).unwrap();
+    assert_eq!(patronuspdf_fonts::undrawn_mark(&list(&doc, 0)[i]), None, "still drawn without its line");
+    set_style(&mut doc, 0, i, StyleChange::new(Some([1.0, 0.0, 0.0]), None, None, None), &meta("")).expect("our own drawing");
+    let d = &list(&doc, 0)[i];
+    assert!(ap_content(&doc, d).contains("(By ? at"), "{}", ap_content(&doc, d));
+    assert_eq!(patronuspdf_fonts::undrawn_mark(d), Some('王'));
+}
+
 #[test]
 fn links_are_added_edited_listed_and_removed() {
     use crate::links::{self, Highlight, LinkAction, LinkStyle, LinkZoom};
@@ -1600,7 +1729,7 @@ fn page_links_keep_their_zoom() {
         ("Dest", dest("FitBV", vec![Object::Int(20)]), LinkZoom::FitHeight),
         ("Dest", dest("FitR", vec![Object::Int(0), Object::Int(0), Object::Int(10), Object::Int(10)]), LinkZoom::FitPage),
         ("A", dest("XYZ", vec![null.clone(), null.clone(), Object::Real(1.5)]), LinkZoom::Percent(150.0)),
-        // A factor outside what PdfCraft writes reads as the destination has it, not capped, so
+        // A factor outside what Patronus PDF writes reads as the destination has it, not capped, so
         // it agrees with the viewer's `destination`; one whose percentage overflows stays finite.
         ("Dest", dest("XYZ", vec![null.clone(), null.clone(), Object::Real(100.0)]), LinkZoom::Percent(10000.0)),
         ("Dest", dest("XYZ", vec![null.clone(), null.clone(), Object::Real(0.005)]), LinkZoom::Percent(0.5)),
@@ -1610,7 +1739,7 @@ fn page_links_keep_their_zoom() {
         d.remove(b"Dest");
         d.remove(b"A");
         if key == "A" {
-            let mut go_to = pdfcraft_cos::Dict::new();
+            let mut go_to = patronuspdf_cos::Dict::new();
             go_to.set(b"S".to_vec(), Object::name("GoTo"));
             go_to.set(b"D".to_vec(), value);
             d.set(b"A".to_vec(), Object::Dict(go_to));
@@ -1654,7 +1783,7 @@ fn a_rewritten_link_keeps_its_own_zoom_factor() {
         let mut d = doc.get(obj).as_dict().cloned().unwrap();
         d.remove(b"Dest");
         if key == "A" {
-            let mut go_to = pdfcraft_cos::Dict::new();
+            let mut go_to = patronuspdf_cos::Dict::new();
             go_to.set(b"S".to_vec(), Object::name("GoTo"));
             go_to.set(b"D".to_vec(), xyz(pages[1], factor.clone()));
             d.set(b"A".to_vec(), Object::Dict(go_to));
@@ -1704,7 +1833,7 @@ fn an_unchanged_go_to_keeps_its_destination_and_a_new_page_keeps_its_fit() {
         let mut d = doc.get(obj).as_dict().cloned().unwrap();
         d.remove(b"Dest");
         if key == "A" {
-            let mut go_to = pdfcraft_cos::Dict::new();
+            let mut go_to = patronuspdf_cos::Dict::new();
             go_to.set(b"S".to_vec(), Object::name("GoTo"));
             go_to.set(b"D".to_vec(), value);
             d.set(b"A".to_vec(), Object::Dict(go_to));
@@ -2137,7 +2266,7 @@ fn group_of_two(text: &str) -> (Document, (usize, ObjRef), (usize, ObjRef)) {
     let mut doc = fixture();
     let primary = add_annotation(&mut doc, &new(0, Shape::Rectangle { rect: [100.0, 100.0, 200.0, 200.0] }), &meta("primary")).unwrap();
     let (_, pr) = annot_ref(&mut doc, 0, primary).unwrap();
-    doc.update_dict(pr, |d| d.set(b"Contents".to_vec(), pdfcraft_cos::PdfString::text(text))).unwrap();
+    doc.update_dict(pr, |d| d.set(b"Contents".to_vec(), patronuspdf_cos::PdfString::text(text))).unwrap();
     let member = add_annotation(&mut doc, &new(0, Shape::Oval { rect: [300.0, 300.0, 350.0, 350.0] }), &meta("member")).unwrap();
     let (_, mr) = annot_ref(&mut doc, 0, member).unwrap();
     doc.update_dict(mr, |d| {
@@ -2163,7 +2292,7 @@ fn deleting_a_primary_releases_its_subordinate() {
     let listed = s.iter().find(|s| s.name.as_deref() == Some("member")).unwrap();
     assert!(listed.parent.is_none() && listed.in_reply_to.is_none() && !listed.is_group_member(), "a comment of its own: {listed:?}");
     assert!(!s.iter().any(|s| s.name.as_deref() == Some("reply")), "the primary's reply went with it");
-    let full = pdfcraft_cos::write_full(&doc, &SaveOptions { object_streams: false, ..SaveOptions::default() }).unwrap();
+    let full = patronuspdf_cos::write_full(&doc, &SaveOptions { object_streams: false, ..SaveOptions::default() }).unwrap();
     assert!(!full.windows(19).any(|w| w == b"primary secret text"), "the deleted primary's text is not in a full save");
 }
 
@@ -2407,6 +2536,73 @@ fn the_eraser_cuts_strokes_and_removes_empty_drawings() {
     assert!(!list(&doc, 0).iter().any(|d| d.name(b"Subtype") == Some(b"Ink")));
 }
 
+/// A tap of the pen is a stroke of one point, such as the dot on an "i".
+#[test]
+fn the_eraser_keeps_the_dots_it_does_not_touch() {
+    let mut doc = fixture();
+    let dot = [300.0, 600.0];
+    let shape = Shape::Ink { strokes: vec![vec![[100.0, 500.0], [300.0, 500.0]], vec![dot]] };
+    let i = add_annotation(&mut doc, &new(0, shape), &meta("i")).unwrap();
+    let kept = |doc: &Document| -> Vec<Vec<f64>> {
+        let strokes = list(doc, 0)[i].get(b"InkList").unwrap().as_array().unwrap().clone();
+        strokes.iter().map(|s| s.as_array().unwrap().iter().filter_map(Object::as_f64).collect()).collect()
+    };
+    // Across the middle of the line, far from the dot.
+    assert!(erase_ink(&mut doc, 0, i, &[[200.0, 530.0], [200.0, 470.0]], 5.0, &meta("e")).unwrap());
+    let strokes = kept(&doc);
+    assert_eq!(strokes.len(), 3, "the line cut in two, and the dot");
+    assert!(strokes.contains(&dot.to_vec()), "{strokes:?}");
+    // With the rest of the line gone, the dot is still a drawing.
+    assert!(erase_ink(&mut doc, 0, i, &[[100.0, 500.0], [300.0, 500.0]], 5.0, &meta("e")).unwrap());
+    assert_eq!(kept(&doc), [dot.to_vec()]);
+    // Rubbing out the dot itself removes it, and the drawing with it.
+    assert!(erase_ink(&mut doc, 0, i, &[dot], 5.0, &meta("e")).unwrap());
+    assert!(!list(&doc, 0).iter().any(|d| d.name(b"Subtype") == Some(b"Ink")));
+}
+
+/// The rectangle left after erasing has room for the width the dot is redrawn with, wherever the
+/// file says it: `/Border` alone, or a border style given by reference.
+#[test]
+fn the_eraser_leaves_room_for_the_width_it_redraws_with() {
+    for by_reference in [false, true] {
+        let mut doc = fixture();
+        let shape = Shape::Ink { strokes: vec![vec![[100.0, 500.0], [300.0, 500.0]], vec![[300.0, 600.0]]] };
+        let i = add_annotation(&mut doc, &new(0, shape), &meta("i")).unwrap();
+        let (_, r) = crate::lookup::annot_ref(&mut doc, 0, i).unwrap();
+        let mut bs = Dict::new();
+        bs.set(b"W".to_vec(), Object::Int(20));
+        let bs = doc.add(Object::Dict(bs));
+        doc.update_dict(r, |d| {
+            d.remove(b"BS");
+            if by_reference {
+                d.set(b"BS".to_vec(), Object::Ref(bs));
+            } else {
+                d.set(b"Border".to_vec(), num_array(&[0.0, 0.0, 20.0]));
+            }
+        })
+        .unwrap();
+        assert!(erase_ink(&mut doc, 0, i, &[[100.0, 500.0], [300.0, 500.0]], 5.0, &meta("e")).unwrap());
+        let r = rect(&list(&doc, 0)[i]);
+        assert!(r[0] <= 290.0 && r[1] <= 590.0 && r[2] >= 310.0 && r[3] >= 610.0, "by reference {by_reference}: {r:?}");
+    }
+}
+
+/// An erase whose redraw is refused (a drawing with no stroke colour) leaves the drawing as it was.
+#[test]
+fn a_refused_erase_leaves_the_drawing_unchanged() {
+    let mut doc = fixture();
+    let shape = Shape::Ink { strokes: vec![vec![[100.0, 500.0], [300.0, 500.0]], vec![[300.0, 600.0]]] };
+    let i = add_annotation(&mut doc, &new(0, shape), &meta("i")).unwrap();
+    let (_, r) = crate::lookup::annot_ref(&mut doc, 0, i).unwrap();
+    doc.update_dict(r, |d| {
+        d.remove(b"C");
+    })
+    .unwrap();
+    let before = list(&doc, 0)[i].clone();
+    assert!(erase_ink(&mut doc, 0, i, &[[100.0, 500.0], [300.0, 500.0]], 5.0, &meta("e")).is_err());
+    assert_eq!(list(&doc, 0)[i], before);
+}
+
 /// A document holding only a catalog, for appearance builds from a bare dictionary whose
 /// values are all direct.
 fn bare_doc() -> Document {
@@ -2469,8 +2665,8 @@ fn comments_without_appearances_get_one_for_display_only() {
     assert!(with_missing_appearances(&complete).is_none());
 }
 
-fn line_dict(coords: [f64; 4], ending: &str) -> pdfcraft_cos::Dict {
-    let mut d = pdfcraft_cos::Dict::new();
+fn line_dict(coords: [f64; 4], ending: &str) -> patronuspdf_cos::Dict {
+    let mut d = patronuspdf_cos::Dict::new();
     d.set(b"Subtype".to_vec(), Object::name("Line"));
     d.set(b"Rect".to_vec(), Object::Array([0.0, 0.0, 300.0, 300.0].into_iter().map(Object::Real).collect()));
     d.set(b"C".to_vec(), Object::Array([1.0, 0.0, 0.0].into_iter().map(Object::Real).collect()));
@@ -2481,7 +2677,7 @@ fn line_dict(coords: [f64; 4], ending: &str) -> pdfcraft_cos::Dict {
 
 #[test]
 fn malformed_optional_interior_color_does_not_hide_shape_strokes() {
-    let mut square = pdfcraft_cos::Dict::new();
+    let mut square = patronuspdf_cos::Dict::new();
     square.set(b"Subtype".to_vec(), Object::name("Square"));
     square.set(b"Rect".to_vec(), Object::Array([0.0, 0.0, 40.0, 30.0].into_iter().map(Object::Real).collect()));
     square.set(b"C".to_vec(), Object::Array([1.0, 0.0, 0.0].into_iter().map(Object::Real).collect()));
@@ -2490,7 +2686,7 @@ fn malformed_optional_interior_color_does_not_hide_shape_strokes() {
     let mut circle = square.clone();
     circle.set(b"Subtype".to_vec(), Object::name("Circle"));
 
-    let mut polygon = pdfcraft_cos::Dict::new();
+    let mut polygon = patronuspdf_cos::Dict::new();
     polygon.set(b"Subtype".to_vec(), Object::name("Polygon"));
     polygon.set(b"Rect".to_vec(), Object::Array([0.0, 0.0, 40.0, 30.0].into_iter().map(Object::Real).collect()));
     polygon.set(b"C".to_vec(), Object::Array([1.0, 0.0, 0.0].into_iter().map(Object::Real).collect()));
@@ -2499,7 +2695,7 @@ fn malformed_optional_interior_color_does_not_hide_shape_strokes() {
 
     let mut line = line_dict([0.0, 0.0, 40.0, 30.0], "None");
     line.set(b"IC".to_vec(), malformed.clone());
-    let mut polyline = pdfcraft_cos::Dict::new();
+    let mut polyline = patronuspdf_cos::Dict::new();
     polyline.set(b"Subtype".to_vec(), Object::name("PolyLine"));
     polyline.set(b"Rect".to_vec(), Object::Array([0.0, 0.0, 40.0, 30.0].into_iter().map(Object::Real).collect()));
     polyline.set(b"C".to_vec(), Object::Array([1.0, 0.0, 0.0].into_iter().map(Object::Real).collect()));
@@ -2779,7 +2975,7 @@ fn a_stamp_without_an_appearance_draws_the_stamp_it_names() {
         let content = drawn(&stamp_dict(extra));
         assert!(!content.contains("Tj") && content.contains(" re\n") && content.matches(" l\n").count() == 2, "{extra}: {content}");
     }
-    // `/C` colours the stamp, as it does PdfCraft's own.
+    // `/C` colours the stamp, as it does Patronus PDF's own.
     assert!(drawn(&stamp_dict("/Name /Final /C [1 0 1]")).contains("1 0 1 RG"));
     // The placeholder stays grey whatever the `/C`: it is not the stamp, so it takes none of its colour.
     let placeholder = drawn(&stamp_dict("/Name /MyCustomStamp /C [1 0 0]"));
@@ -2788,7 +2984,7 @@ fn a_stamp_without_an_appearance_draws_the_stamp_it_names() {
     // (restyling, flattening) still find nothing they may write.
     assert!(appearance::display_stamp(&stamp_dict("/Name /Draft /AP << /N 9 0 R >>")).is_none());
     assert!(appearance::build(&bare_doc(), &stamp_dict("/Name /Draft")).is_none());
-    assert!(appearance::display_stamp(&stamp_dict("/Name /Draft /PCStamp true")).is_none(), "PdfCraft's own stamps are drawn by `build`");
+    assert!(appearance::display_stamp(&stamp_dict("/Name /Draft /PCStamp true")).is_none(), "Patronus PDF's own stamps are drawn by `build`");
     assert!(appearance::display_stamp(&stamp_dict("/Name /Draft /Rect [5 5 5 50]")).is_none(), "no width");
 }
 
@@ -2909,7 +3105,7 @@ fn redraw_keeps_shared_annotation_appearances_and_drops_stale_alternates() {
             d.set(b"Type".to_vec(), Object::name("XObject"));
             d.set(b"Subtype".to_vec(), Object::name("Form"));
             d.set(b"BBox".to_vec(), num_array(&[0.0, 0.0, 20.0, 10.0]));
-            let r = doc.add(Object::Stream(pdfcraft_cos::Stream::from_raw(d, bytes.to_vec())));
+            let r = doc.add(Object::Stream(patronuspdf_cos::Stream::from_raw(d, bytes.to_vec())));
             entries.set(key.to_vec(), Object::Ref(r));
         }
         entries.set(b"VendorState".to_vec(), Object::name("Retained"));
@@ -2925,7 +3121,7 @@ fn redraw_keeps_shared_annotation_appearances_and_drops_stale_alternates() {
         assert_eq!(doc.resolve(source), before, "a shared AP must not change");
         for full in [false, true] {
             let bytes = if full {
-                pdfcraft_cos::write_full(&doc, &SaveOptions::default()).unwrap()
+                patronuspdf_cos::write_full(&doc, &SaveOptions::default()).unwrap()
             } else {
                 assert!(!doc.revisions().is_empty(), "incremental save needs an existing revision");
                 assert!(!doc.encryption_changed() && !doc.full_save_required(), "this edit must not require a full rewrite");
@@ -3040,7 +3236,7 @@ fn drawings_resize_by_scaling_their_strokes() {
 #[test]
 fn comment_text_the_standard_fonts_cannot_draw_is_kept_and_marked() {
     let mut doc = fixture();
-    let mark = |doc: &Document, i: usize| pdfcraft_fonts::undrawn_mark(&list(doc, 0)[i]);
+    let mark = |doc: &Document, i: usize| patronuspdf_fonts::undrawn_mark(&list(doc, 0)[i]);
     let mut boxed = new(0, Shape::TextBox { rect: [100.0, 600.0, 300.0, 650.0], font_size: 12.0 });
     boxed.contents = "签名 Ada".into();
     let t = add_annotation(&mut doc, &boxed, &meta("t")).unwrap();
@@ -3082,7 +3278,7 @@ fn comment_text_the_standard_fonts_cannot_draw_is_kept_and_marked() {
     drawn.set(b"Type".to_vec(), Object::name("XObject"));
     drawn.set(b"Subtype".to_vec(), Object::name("Form"));
     drawn.set(b"BBox".to_vec(), Object::Array([0.0, 0.0, 200.0, 30.0].iter().map(|v| Object::Real(*v)).collect()));
-    let drawn = doc.add(Object::Stream(pdfcraft_cos::Stream::from_raw(drawn, b"BT /F1 12 Tf (\x01\x02) Tj ET".to_vec())));
+    let drawn = doc.add(Object::Stream(patronuspdf_cos::Stream::from_raw(drawn, b"BT /F1 12 Tf (\x01\x02) Tj ET".to_vec())));
     let mut ap = Dict::new();
     ap.set(b"N".to_vec(), Object::Ref(drawn));
     foreign.set(b"AP".to_vec(), Object::Dict(ap));
@@ -3117,7 +3313,7 @@ fn comment_text_the_standard_fonts_cannot_draw_is_kept_and_marked() {
     assert!(shown.get(b).as_dict().unwrap().contains(b"AP"), "displayed anyway");
     assert!(!doc.get(b).as_dict().unwrap().contains(b"AP"), "the document itself is unchanged");
     set_appearance(&mut doc, b).unwrap();
-    assert_eq!(doc.get(b).as_dict().and_then(pdfcraft_fonts::undrawn_mark), Some('欢'));
+    assert_eq!(doc.get(b).as_dict().and_then(patronuspdf_fonts::undrawn_mark), Some('欢'));
     // Kept through a save.
     let doc = reopen(&doc);
     assert_eq!(text(&list(&doc, 0)[t], b"Contents"), "签名");
@@ -3201,6 +3397,74 @@ fn text_box_font_size_changes_the_da_and_grows_the_box() {
         assert!(set_font_size(&mut doc, 0, i, 12.0, &meta("")).is_err());
         assert_eq!(props(&doc, 0, i).unwrap().font_size, None);
     }
+}
+
+/// #7277: a size is in displayed points, so `/UserUnit` scales the user-unit value in `/DA`. On a
+/// page whose unit is 2.5 a 2 pt text box or callout keeps 0.8 user units rather than being raised
+/// to 1 (2.5 pt), and an edit to 2 pt is accepted while one below 1 pt stays refused.
+#[test]
+fn font_sizes_below_one_user_unit_are_kept_on_a_user_unit_page() {
+    let mut doc = document_of(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 160 160] >>",
+        b"<< /Type /Page /Parent 2 0 R /UserUnit 2.5 >>",
+    ]);
+    let shapes = [
+        Shape::TextBox { rect: [10.0, 100.0, 100.0, 120.0], font_size: 0.8 },
+        Shape::Callout { rect: [10.0, 10.0, 100.0, 30.0], knee: [5.0, 5.0], point: [2.0, 2.0], font_size: 0.8, ending: LineEnding::OpenArrow },
+    ];
+    for shape in shapes {
+        let index = add_annotation(&mut doc, &new(0, shape), &meta("t")).unwrap();
+        assert_eq!(props(&doc, 0, index).unwrap().font_size, Some(0.8), "created {index}");
+    }
+    // An edit to 2 pt (0.8 user units) is accepted; 0.3 user units (0.75 pt) is still refused.
+    set_font_size(&mut doc, 0, 0, 0.8, &meta("")).unwrap();
+    assert!(matches!(set_font_size(&mut doc, 0, 0, 0.3, &meta("")), Err(AnnotError::Invalid(_))));
+    let doc = reopen(&doc);
+    let da = text(&list(&doc, 0)[0], b"DA");
+    assert!(da.ends_with(" 0.8 Tf"), "{da}");
+}
+
+/// #7277: on a `/UserUnit 4096` page 1 pt is 0.000244 user units. `/DA`, `/DS` and `/RC` keep that
+/// size rather than rounding it to 0, so the size read back (and kept by a later restyle) is it.
+#[test]
+fn tiny_font_sizes_keep_their_precision_on_a_huge_user_unit_page() {
+    let mut doc = document_of(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 10 10] >>",
+        b"<< /Type /Page /Parent 2 0 R /UserUnit 4096 >>",
+    ]);
+    let size = 1.0 / 4096.0;
+    let shape = Shape::TextBox { rect: [1.0, 1.0, 8.0, 4.0], font_size: size };
+    let index = add_annotation(&mut doc, &new(0, shape), &meta("t")).unwrap();
+    let near = |got: Option<f64>, want: f64| got.is_some_and(|g| ((g - want) / want).abs() < 1e-4);
+    assert!(near(props(&doc, 0, index).unwrap().font_size, size), "created");
+    set_border_color(&mut doc, 0, index, Some([1.0, 0.0, 0.0]), &meta("")).unwrap();
+    assert!(near(props(&doc, 0, index).unwrap().font_size, size), "kept by a restyle");
+    set_font_size(&mut doc, 0, index, 3.0 * size, &meta("")).unwrap();
+    let doc = reopen(&doc);
+    let d = &list(&doc, 0)[index];
+    assert!(near(props(&doc, 0, index).unwrap().font_size, 3.0 * size), "edited");
+    for key in [&b"DA"[..], b"DS", b"RC"] {
+        assert!(text(d, key).contains("0.000732422"), "{}: {}", String::from_utf8_lossy(key), text(d, key));
+    }
+}
+
+/// #7277: the size stored in `/DA` is rounded to six digits (on a `/UserUnit 75000` page 1 pt is
+/// 1.33333e-5, below 1/75000), and passing a size read back from `props` to `set_font_size`
+/// is accepted, while one clearly under the minimum is refused.
+#[test]
+fn a_size_read_back_from_the_comment_is_accepted_at_the_minimum() {
+    let mut doc = document_of(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 10 10] >>",
+        b"<< /Type /Page /Parent 2 0 R /UserUnit 75000 >>",
+    ]);
+    let shape = Shape::TextBox { rect: [1.0, 1.0, 8.0, 4.0], font_size: 1.0 / 75000.0 };
+    let index = add_annotation(&mut doc, &new(0, shape), &meta("t")).unwrap();
+    let read = props(&doc, 0, index).unwrap().font_size.unwrap();
+    set_font_size(&mut doc, 0, index, read, &meta("")).unwrap();
+    assert!(matches!(set_font_size(&mut doc, 0, index, read * 0.9, &meta("")), Err(AnnotError::Invalid(_))));
 }
 
 #[test]
@@ -3459,7 +3723,7 @@ fn note_drawing(name: Option<&str>, color: [f64; 3]) -> Vec<u8> {
 }
 
 /// ISO 32000-2 §12.5.6.4, Table 175: a viewer shall provide icons for the seven standard names,
-/// and may support more. Each of the fourteen names PdfCraft offers draws a shape of its own, so
+/// and may support more. Each of the fourteen names Patronus PDF offers draws a shape of its own, so
 /// a note shows the icon it names; a name it doesn't know, and a note without one, draw `Note`
 /// (the table's default).
 #[test]
@@ -3782,7 +4046,7 @@ fn a_caption_from_rich_text_and_one_the_font_cant_draw() {
     assert!(s.windows(17).any(|w| w == b"(Dim & 50 mm <x>)"), "{}", String::from_utf8_lossy(&s));
     let cjk = table_178_line([0.0, 0.0, 100.0, 0.0], &[("Cap", Object::Bool(true)), ("Contents", Object::String(PdfString::text("長さ")))]);
     assert_eq!(crate::appearance::undrawable_text(&cjk), Some(("the line's caption", '長')));
-    // A PdfCraft measurement's label is its caption: the comment text isn't drawn a second time.
+    // A Patronus PDF measurement's label is its caption: the comment text isn't drawn a second time.
     let mut measured = cjk.clone();
     measured.set(b"PCMeasureValue".to_vec(), Object::String(PdfString::text("5 mm")));
     assert_eq!(crate::appearance::undrawable_text(&measured), None);
@@ -3836,7 +4100,7 @@ fn degenerate_and_absurd_leader_and_caption_values_do_not_panic() {
 }
 
 /// A comment's built appearance for the dictionary `body` (no `/AP`), as text, or `None` when
-/// PdfCraft can't draw it.
+/// Patronus PDF can't draw it.
 fn built(body: &str) -> Option<String> {
     let doc = document_of(&[
         b"<< /Type /Catalog /Pages 2 0 R >>",
@@ -3970,10 +4234,10 @@ fn plain_squares_and_circles_are_drawn_inside_rect_less_rd() {
     assert!(circle.starts_with("1 0 0 RG\n3 w\n183.5 150 m"), "{circle}");
 }
 
-/// The circles and rectangles PdfCraft draws write no `/RD`, so their appearance is unchanged by
+/// The circles and rectangles Patronus PDF draws write no `/RD`, so their appearance is unchanged by
 /// it: the stroke still sits half its width inside `/Rect`.
 #[test]
-fn pdfcraft_rectangles_and_ellipses_still_fill_their_rect() {
+fn patronuspdf_rectangles_and_ellipses_still_fill_their_rect() {
     let mut doc = fixture();
     let rect = [10.0, 10.0, 110.0, 60.0];
     for shape in [Shape::Rectangle { rect }, Shape::Oval { rect }] {
@@ -4005,7 +4269,7 @@ fn a_reshaped_polygon_pads_its_rect_only_for_a_drawn_cloud() {
         let i = add_annotation(&mut doc, &new(0, shape), &meta("p")).unwrap();
         let (_, r) = annot_ref(&mut doc, 0, i).unwrap();
         if let Some(intensity) = be {
-            let mut b = pdfcraft_cos::Dict::new();
+            let mut b = patronuspdf_cos::Dict::new();
             b.set(b"S".to_vec(), Object::name("C"));
             if let Some(i) = intensity {
                 b.set(b"I".to_vec(), Object::Int(i));
@@ -4032,7 +4296,7 @@ fn a_reshaped_intensity_two_cloud_stays_inside_its_rect() {
     let shape = Shape::Polygon { vertices: vec![[100.0, 100.0], [200.0, 100.0], [150.0, 200.0]], cloud: true };
     let i = add_annotation(&mut doc, &new(0, shape), &meta("p")).unwrap();
     let (_, r) = annot_ref(&mut doc, 0, i).unwrap();
-    let mut be = pdfcraft_cos::Dict::new();
+    let mut be = patronuspdf_cos::Dict::new();
     be.set(b"S".to_vec(), Object::name("C"));
     be.set(b"I".to_vec(), Object::Int(2));
     doc.update_dict(r, |d| d.set(b"BE".to_vec(), Object::Dict(be))).unwrap();
@@ -4075,7 +4339,7 @@ fn a_reshaped_polygon_has_room_for_the_border_it_is_drawn_with() {
         doc.update_dict(r, |d| {
             d.remove(b"BS");
             if border == b"BS" {
-                let mut bs = pdfcraft_cos::Dict::new();
+                let mut bs = patronuspdf_cos::Dict::new();
                 bs.set(b"W".to_vec(), width);
                 d.set(b"BS".to_vec(), Object::Dict(bs));
             } else {
@@ -4195,15 +4459,15 @@ fn a_cloud_around_a_rotated_rectangle_bulges_outwards_either_way_round() {
     }
 }
 
-/// PdfCraft's own text boxes, typewriter text and redaction marks write `/BS` (width 0 for text
+/// Patronus PDF's own text boxes, typewriter text and redaction marks write `/BS` (width 0 for text
 /// boxes and typewriter text), `/DA /Helv` and a `/DS` that agrees with it, and quadrilaterals:
 /// the default border, `/DA` fonts, `/DS` and the `/Rect` outline leave them exactly as they were.
 #[test]
-fn pdfcraft_text_boxes_and_redaction_marks_look_as_before() {
+fn patronuspdf_text_boxes_and_redaction_marks_look_as_before() {
     let mut doc = fixture();
     let mut tb = new(0, Shape::TextBox { rect: [100.0, 100.0, 220.0, 160.0], font_size: 12.5 });
     tb.style = Style { color: [0.1, 0.2, 0.3], fill: Some([1.0, 1.0, 0.8]), ..Style::default_for(&tb.shape) };
-    tb.contents = "PdfCraft text box that wraps onto a second line".into();
+    tb.contents = "Patronus PDF text box that wraps onto a second line".into();
     let t = add_annotation(&mut doc, &tb, &meta("t")).unwrap();
     let mut tw = new(0, Shape::Typewriter { rect: [100.0, 300.0, 300.0, 320.0], font_size: 10.0 });
     tw.style = Style::default_for(&tw.shape);
@@ -4215,7 +4479,7 @@ fn pdfcraft_text_boxes_and_redaction_marks_look_as_before() {
     let all = list(&doc, 0);
     assert_eq!(
         ap_content(&doc, &all[t]),
-        "1 1 0.8 rg\n100 100 120 60 re f\n100 100 120 60 re W n\nBT\n/Helv 12.5 Tf\n0.1 0.2 0.3 rg\n1 0 0 1 102 146.75 Tm (PdfCraft text box) Tj\n1 0 0 1 102 131.75 Tm (that wraps onto a) Tj\n1 0 0 1 102 116.75 Tm (second line) Tj\nET\n"
+        "1 1 0.8 rg\n100 100 120 60 re f\n100 100 120 60 re W n\nBT\n/Helv 12.5 Tf\n0.1 0.2 0.3 rg\n1 0 0 1 102 146.75 Tm (Patronus PDF text box) Tj\n1 0 0 1 102 131.75 Tm (that wraps onto a) Tj\n1 0 0 1 102 116.75 Tm (second line) Tj\nET\n"
     );
     assert_eq!(text(&all[t], b"DS"), "font: Helvetica 12.5pt; text-align:left; color:#1A334D");
     assert_eq!(ap_content(&doc, &all[w]), "100 300 200 20 re W n\nBT\n/Helv 10 Tf\n0 0 0 rg\n1 0 0 1 102 309 Tm (hello) Tj\nET\n");
@@ -4294,10 +4558,10 @@ fn new_text_is_fitted_with_the_border_the_box_is_drawn_with() {
 /// with its widths for wrapping; any other font stays Helvetica.
 #[test]
 fn free_text_da_fonts_draw_in_their_standard_face() {
-    use pdfcraft_fonts::Std14;
+    use patronuspdf_fonts::Std14;
     let width = 120.0 - 2.0 * 2.0;
     let words = "iiiiiiiiii iiiiiiiiii";
-    let lines = |face: Std14| pdfcraft_fonts::wrap_with(words, 12.0, width, |s, z| face.text_width(s, z)).len();
+    let lines = |face: Std14| patronuspdf_fonts::wrap_with(words, 12.0, width, |s, z| face.text_width(s, z)).len();
     assert_eq!((lines(Std14::Helvetica), lines(Std14::Courier)), (1, 2), "the case tells the faces apart");
     for (da, base, key, n) in [
         ("0 g /Cour 12 Tf", "Courier", "/Cour 12 Tf", 2),
@@ -4325,7 +4589,7 @@ fn thai_in_a_times_text_box_keeps_times_for_the_rest() {
     let (ap, fonts) = display_of(annot);
     assert!(!ap.contains("/Helv"), "{ap}");
     assert!(base_fonts(&fonts).contains(&"Times-Roman".to_string()), "{fonts:?}");
-    if pdfcraft_fonts::document_thai_font().is_none() {
+    if patronuspdf_fonts::document_thai_font().is_none() {
         return;
     }
     assert!(ap.contains("/PCTh1 ") && !ap.contains('?'), "the Thai is shaped: {ap}");
@@ -4508,7 +4772,7 @@ fn new_text_refits_the_box_in_its_drawn_face_and_size() {
 /// (ISO 32000-2 Table 177).
 #[test]
 fn a_colour_or_size_change_keeps_the_drawn_face() {
-    use pdfcraft_fonts::Std14;
+    use patronuspdf_fonts::Std14;
     let doc = |da: &str| {
         let annot = format!("<< /Type /Annot /Subtype /FreeText /Rect [45 500 300 700] /Contents (Hi) /DA ({da}) >>");
         document_of(&[
@@ -4828,7 +5092,7 @@ fn summaries_give_a_callouts_points_and_text_box() {
 }
 
 /// A callout whose text box can't be read (no `/RD`, a negative inset, or no box left inside
-/// `/Rect`) lists no points either, as `pdfcraft_render::inspect` does: `set_points` refuses it.
+/// `/Rect`) lists no points either, as `patronuspdf_render::inspect` does: `set_points` refuses it.
 #[test]
 fn summaries_give_no_callout_points_without_a_text_box() {
     for rd in [None, Some([-1.0, 0.0, 0.0, 0.0]), Some([0.0, 0.0, 0.0, 1000.0])] {
@@ -4979,7 +5243,7 @@ fn every_callout_edit_keeps_four_or_six_numbers() {
 
 /// Review on #4094: a `/CL` that is neither four nor six finite numbers (two, three, five or eight
 /// numbers, an infinite or not-a-number value, an empty array, a nested array, a name or a string)
-/// is not a callout line PdfCraft can reshape. No edit panics, the arrow point and knee are
+/// is not a callout line Patronus PDF can reshape. No edit panics, the arrow point and knee are
 /// refused, and none writes a `/CL` of another length: resizing leaves it as it was, and moving
 /// writes a numeric array back shifted (same length) but refuses a nested array, a name or a
 /// string with an error and leaves the line as it was. A `/CL` held as an indirect object is read
@@ -5663,7 +5927,7 @@ fn text_markup_whose_quads_reach_past_its_rect_is_drawn_over_them() {
 }
 
 /// The box widens over the quads the markup is drawn over, read as every `/QuadPoints` reader
-/// reads them (`pdfcraft_geom::quad_points::usable_quads`): an indirect array or entry is
+/// reads them (`patronuspdf_geom::quad_points::usable_quads`): an indirect array or entry is
 /// followed, and a malformed quad or trailing partial one is skipped while the others still widen
 /// the box, so what is drawn is not cut to `/Rect`.
 #[test]
@@ -6099,7 +6363,7 @@ fn thai_in_fill_sign_text_and_text_boxes_is_drawn_from_the_thai_face() {
         Shape::Typewriter { rect: [100.0, 700.0, 300.0, 716.0], font_size: 24.0 },
         Shape::TextBox { rect: [100.0, 400.0, 400.0, 430.0], font_size: 30.0 },
     ];
-    if pdfcraft_fonts::document_thai_font().is_none() {
+    if patronuspdf_fonts::document_thai_font().is_none() {
         for shape in shapes {
             let err = add_annotation(&mut doc, &item(shape), &meta("t")).unwrap_err();
             assert!(matches!(&err, AnnotError::Undrawable(m) if m.contains("Thai") && m.contains("CRAFT_FONTS_DIR")), "{err:?}");
@@ -6110,13 +6374,13 @@ fn thai_in_fill_sign_text_and_text_boxes_is_drawn_from_the_thai_face() {
         assert_eq!(text(&list(&doc, 0)[t], b"Contents"), "hello");
         return;
     }
-    let reach = pdfcraft_fonts::shaped_text::thai_reach;
+    let reach = patronuspdf_fonts::shaped_text::thai_reach;
     let (lo, hi) = (reach("ฎู").unwrap()[0], reach("น้ำ").unwrap()[1]);
     for (shape, size) in shapes.into_iter().zip([24.0, 30.0]) {
         let t = add_annotation(&mut doc, &item(shape), &meta("t")).unwrap();
         let doc = reopen(&doc);
         let d = &list(&doc, 0)[t];
-        assert_eq!((text(d, b"Contents").as_str(), pdfcraft_fonts::undrawn_mark(d)), (thai, None));
+        assert_eq!((text(d, b"Contents").as_str(), patronuspdf_fonts::undrawn_mark(d)), (thai, None));
         let content = ap_content(&doc, d);
         assert!(!content.contains('?') && content.contains("/PCTh1 "), "{content}");
         // The glyphs and the text they stand for are objects of the saved file.

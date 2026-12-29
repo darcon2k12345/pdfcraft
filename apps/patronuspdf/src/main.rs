@@ -13,7 +13,9 @@
 //!  --page-gaps on|off  --default-page-gaps on|off  --recent-files 0..50
 //!  --combine-view grid|list  --combine-zoom 60..200`
 //! `--combine files…` adds the files to the Combine files tab (File Explorer's "Combine files in
-//! Patronus PDF", #585), of the Patronus PDF already running when there is one.
+//! Patronus PDF", #585; its files arrive one process per file, so their order is not guaranteed there,
+//! unlike `--combine a b c`, which lists them as given), of the Patronus PDF already running when there is one (Windows and Linux; macOS has
+//! no single-instance socket, so there a second `--combine` opens a window of its own).
 //!
 //! `--new-window` opens a window of its own. Without it, on Windows, a launch that only names files
 //! hands them to the Patronus PDF already running, where they open as tabs (`single_instance`).
@@ -54,6 +56,7 @@ mod process_identity;
 mod profile_root;
 mod reopen;
 mod single_instance;
+mod start_failure;
 mod startup;
 #[cfg(target_os = "windows")]
 mod window_frame;
@@ -172,7 +175,8 @@ Options:
   --two-paged                 open command-line PDFs in noncontinuous two-page view
   --new-window                open a window of its own instead of passing the files to a running Patronus PDF
   --create-images [images…]   put the images in one PDF and ask for the page DPI
-  --combine files…            add the files to the Combine files tab, of a running Patronus PDF if there is one
+  --combine files…            add the files to the Combine files tab, of a running Patronus PDF if there is one (not on macOS);
+                              every argument after it is a file
   --control <PORT>            enable the UI control channel on 127.0.0.1:<PORT> (0: a free port, printed on stderr)
   --control-token-file <FILE> the control channel's token, from FILE (or --control-token <TOKEN>)
   --page N, --zoom 150, --layout continuous, --theme dark, …
@@ -508,6 +512,15 @@ fn main() -> eframe::Result {
         other => other,
     };
     nightly_session::finish_once(&nightly_watch, started.get());
+    // Say why instead of exiting silently (`start_failure`).
+    if let Err(e) = &final_result {
+        // The dialog keeps the process alive, but no window will open any more files: a launch
+        // during it must open its own window, not hand its files to this one (`Server::close`).
+        if let Some(server) = &instance {
+            server.close();
+        }
+        start_failure::report(e);
+    }
     final_result
 }
 
@@ -723,32 +736,6 @@ fn set_taskbar_icon(window: &winit::window::Window) {
     }
 }
 
-/// Launch a `mailto:` URL using the OS's default email client.
-///
-/// eframe's `open_url` delegates to `webbrowser`, which on Windows queries the `http` handler
-/// instead of `mailto` and opens a web browser rather than the mail client.
-fn open_mailto_url(url: &str) -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt as _;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).creation_flags(CREATE_NO_WINDOW).spawn().is_ok()
-    }
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open").arg(url).spawn().is_ok()
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        std::process::Command::new("xdg-open").arg(url).spawn().is_ok()
-    }
-    #[cfg(not(any(target_os = "windows", unix)))]
-    {
-        let _ = url;
-        false
-    }
-}
-
 /// Build the [`eframe::AppCreator`] closure that initializes [`PatronusPdfApp`] once the window and renderer are ready.
 fn app_creator<'a>(
     launch: Launch,
@@ -893,40 +880,11 @@ fn app_creator<'a>(
             app.notify(warning.clone());
         }
         startup_stage(startup_time, "restoring session and opening requested documents");
-        let defer_layout = two_paged && !files.is_empty() && !create_images;
-        if create_images {
-            // As for an image that can't be read: the import stops, rather than making a PDF
-            // without the image.
-            if !skipped.is_empty() {
-                app.notify_fmt("Couldn't read {name}: {e}", &[("name", &skipped.join(", ")), ("e", "the name is not UTF-8")]);
-            } else if let Err(e) = app.begin_image_import_paths(&cc.egui_ctx, &files) {
-                app.notify(e);
-            }
-        } else if combine {
-            app.reopen_last_files(&[]);
-            app.combine_paths(&cc.egui_ctx, &files);
-        } else {
-            // With the preference on, last session's files come back first; files named on
-            // the command line open after them, in front (#442).
-            app.reopen_last_files(&files);
-            startup::open_files(&mut app, &files, two_paged);
-        }
-        // An update that failed after the last session closed (#5546). Only the Windows update
-        // helper records one, and only Windows builds take craft-update. After the files open, so
-        // a file error shows with it instead of replacing it.
-        #[cfg(windows)]
-        if let Ok(paths) = craft_update::Paths::for_app(&patronuspdf_ui_egui::UPDATE_APP) {
-            notify_failed_update(&mut app, &paths);
-        }
-        for (k, v) in options {
-            let result = if defer_layout && k == "layout" { app.set_launch_layout(&v) } else { app.set_option(&cc.egui_ctx, &k, &v) };
-            if let Err(e) = result {
-                log::warn!("--{k} {v}: {e}");
-            }
-        }
-        if !create_images && !skipped.is_empty() {
-            app.notify_fmt("Left out because the name is not UTF-8, so Patronus PDF can't use it: {names}", &[("names", &skipped.join(", "))]);
-        }
+        startup::open_requested(
+            &mut app,
+            &cc.egui_ctx,
+            startup::Arguments { files, options, create_images, combine, two_paged, skipped, ..Default::default() },
+        );
         startup_stage(startup_time, "entering UI event loop");
         app.startup_time = Some(startup_time);
         Ok(Box::new(app))
@@ -1289,5 +1247,31 @@ mod nightly_bootstrap_tests {
         assert!(!refusal_dialog(BuildFlavor::NightlyV1, true, true));
         assert!(!refusal_dialog(BuildFlavor::NightlyV1, false, false));
         assert!(!refusal_dialog(BuildFlavor::Stable, true, false));
+    }
+}
+
+/// Launch a `mailto:` URL using the OS's default email client.
+///
+/// eframe's `open_url` delegates to `webbrowser`, which on Windows queries the `http` handler
+/// instead of `mailto` and opens a web browser rather than the mail client.
+fn open_mailto_url(url: &str) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).creation_flags(CREATE_NO_WINDOW).spawn().is_ok()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg(url).spawn().is_ok()
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open").arg(url).spawn().is_ok()
+    }
+    #[cfg(not(any(target_os = "windows", unix)))]
+    {
+        let _ = url;
+        false
     }
 }

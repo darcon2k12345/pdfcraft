@@ -17,8 +17,8 @@
          Add/Remove Programs show a blank icon (#57). -->
     <Icon Id="PatronusPdfIcon.ico" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="PatronusPdfIcon.ico" />
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/darcon2k12345/pdfcraft" />
-    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/darcon2k12345/pdfcraft/releases" />
+    <Property Id="ARPURLINFOABOUT" Value="https://getartcraft.com/apps/patronuspdf" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://getartcraft.com/apps/patronuspdf" />
     <Property Id="ARPHELPLINK" Value="mailto:support@patronusuk.com" />
     <!-- Desktop shortcut (#143): on by default for a first install, a checkbox in the full-UI
          welcome dialog, and INSTALLDESKTOPSHORTCUT=0 on the msiexec command line for unattended
@@ -162,7 +162,8 @@
         <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.pdf\shell\Patronus PDF.Edit\command" Value="&quot;[#PatronusPdfExe]&quot; &quot;%1&quot;" Type="string" />
         <!-- "Combine files in Patronus PDF" (#585), on the same switch: each selected file starts one
              launch of patronuspdf.exe with the combine option, and the running Patronus PDF collects them into its Combine
-             files tab (single_instance). -->
+             files tab (single_instance). With MultiSelectModel=Document the launches arrive in no defined
+             order, so the list does not necessarily follow the selection; the tab can reorder it. -->
         <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.pdf\shell\Patronus PDF.Combine" Value="Combine files in Patronus PDF" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.pdf\shell\Patronus PDF.Combine" Name="Icon" Value="&quot;[#PatronusPdfExe]&quot;,0" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.pdf\shell\Patronus PDF.Combine" Name="MultiSelectModel" Value="Document" Type="string" />
@@ -205,6 +206,48 @@
         <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jpx\shell\Patronus PDF.CreatePdf" Value="Create PDF with Patronus PDF…" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jpx\shell\Patronus PDF.CreatePdf" Name="MultiSelectModel" Value="Single" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jpx\shell\Patronus PDF.CreatePdf\command" Value="&quot;[#PatronusPdfExe]&quot; --create-images &quot;%1&quot;" Type="string" />
+        <!-- "Combine files in Patronus PDF" on the same pictures (#585): they join the Combine files list
+             with any PDFs selected beside them, made into PDFs as they join (#569). -->
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.png\shell\Patronus PDF.Combine" Value="Combine files in Patronus PDF" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.png\shell\Patronus PDF.Combine" Name="Icon" Value="&quot;[#PatronusPdfExe]&quot;,0" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.png\shell\Patronus PDF.Combine" Name="MultiSelectModel" Value="Document" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.png\shell\Patronus PDF.Combine\command" Value="&quot;[#PatronusPdfExe]&quot; --combine &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jpg\shell\Patronus PDF.Combine" Value="Combine files in Patronus PDF" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jpg\shell\Patronus PDF.Combine" Name="Icon" Value="&quot;[#PatronusPdfExe]&quot;,0" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jpg\shell\Patronus PDF.Combine" Name="MultiSelectModel" Value="Document" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jpg\shell\Patronus PDF.Combine\command" Value="&quot;[#PatronusPdfExe]&quot; --combine &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jpeg\shell\Patronus PDF.Combine" Value="Combine files in Patronus PDF" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jpeg\shell\Patronus PDF.Combine" Name="Icon" Value="&quot;[#PatronusPdfExe]&quot;,0" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jpeg\shell\Patronus PDF.Combine" Name="MultiSelectModel" Value="Document" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jpeg\shell\Patronus PDF.Combine\command" Value="&quot;[#PatronusPdfExe]&quot; --combine &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.tif\shell\Patronus PDF.Combine" Value="Combine files in Patronus PDF" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.tif\shell\Patronus PDF.Combine" Name="Icon" Value="&quot;[#PatronusPdfExe]&quot;,0" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.tif\shell\Patronus PDF.Combine" Name="MultiSelectModel" Value="Document" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.tif\shell\Patronus PDF.Combine\command" Value="&quot;[#PatronusPdfExe]&quot; --combine &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.tiff\shell\Patronus PDF.Combine" Value="Combine files in Patronus PDF" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.tiff\shell\Patronus PDF.Combine" Name="Icon" Value="&quot;[#PatronusPdfExe]&quot;,0" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.tiff\shell\Patronus PDF.Combine" Name="MultiSelectModel" Value="Document" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.tiff\shell\Patronus PDF.Combine\command" Value="&quot;[#PatronusPdfExe]&quot; --combine &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.gif\shell\Patronus PDF.Combine" Value="Combine files in Patronus PDF" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.gif\shell\Patronus PDF.Combine" Name="Icon" Value="&quot;[#PatronusPdfExe]&quot;,0" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.gif\shell\Patronus PDF.Combine" Name="MultiSelectModel" Value="Document" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.gif\shell\Patronus PDF.Combine\command" Value="&quot;[#PatronusPdfExe]&quot; --combine &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.bmp\shell\Patronus PDF.Combine" Value="Combine files in Patronus PDF" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.bmp\shell\Patronus PDF.Combine" Name="Icon" Value="&quot;[#PatronusPdfExe]&quot;,0" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.bmp\shell\Patronus PDF.Combine" Name="MultiSelectModel" Value="Document" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.bmp\shell\Patronus PDF.Combine\command" Value="&quot;[#PatronusPdfExe]&quot; --combine &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jp2\shell\Patronus PDF.Combine" Value="Combine files in Patronus PDF" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jp2\shell\Patronus PDF.Combine" Name="Icon" Value="&quot;[#PatronusPdfExe]&quot;,0" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jp2\shell\Patronus PDF.Combine" Name="MultiSelectModel" Value="Document" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jp2\shell\Patronus PDF.Combine\command" Value="&quot;[#PatronusPdfExe]&quot; --combine &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.j2k\shell\Patronus PDF.Combine" Value="Combine files in Patronus PDF" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.j2k\shell\Patronus PDF.Combine" Name="Icon" Value="&quot;[#PatronusPdfExe]&quot;,0" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.j2k\shell\Patronus PDF.Combine" Name="MultiSelectModel" Value="Document" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.j2k\shell\Patronus PDF.Combine\command" Value="&quot;[#PatronusPdfExe]&quot; --combine &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jpx\shell\Patronus PDF.Combine" Value="Combine files in Patronus PDF" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jpx\shell\Patronus PDF.Combine" Name="Icon" Value="&quot;[#PatronusPdfExe]&quot;,0" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jpx\shell\Patronus PDF.Combine" Name="MultiSelectModel" Value="Document" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\SystemFileAssociations\.jpx\shell\Patronus PDF.Combine\command" Value="&quot;[#PatronusPdfExe]&quot; --combine &quot;%1&quot;" Type="string" />
       </Component>
 
       <Component Id="PatronusPdfCli">

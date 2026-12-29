@@ -27,15 +27,14 @@ suite = ["screen-testing", "craft-ui/suite"]
 oci_migration = []
 default = []
 local-mirror = []
-ui = ["dep:egui", "dep:image", "dep:craft-ui", "dep:craft-host", "dep:craft-theme"]
+ui = ["dep:egui", "dep:craft-ui", "dep:craft-host", "dep:craft-theme"]
 screen-testing = ["ui", "craft-ui/testing"]
 
 [dependencies]
 egui = { version = "0.37", default-features = false, optional = true }
-craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee", version = "0.1.0", optional = true }
-craft-theme = { git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee", version = "0.1.0", optional = true }
-craft-host = { git = "https://github.com/storytold/craft-libs", rev = "3d597d241e1480be136940bfa5b5ec39f19d73ee", version = "0.1.0", features = ["ui"], optional = true }
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "6dc4623c5cd93888bba2a22743e715eee46ae3df", version = "0.1.0", optional = true }
+craft-theme = { git = "https://github.com/storytold/craft-libs", rev = "6dc4623c5cd93888bba2a22743e715eee46ae3df", version = "0.1.0", optional = true }
+craft-host = { git = "https://github.com/storytold/craft-libs", rev = "6dc4623c5cd93888bba2a22743e715eee46ae3df", version = "0.1.0", features = ["ui"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 log = "0.4"

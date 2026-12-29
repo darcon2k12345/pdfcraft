@@ -1,7 +1,7 @@
 # craft-update (vendored)
 
 A copy of `crates/update` from https://github.com/storytold/craft-libs at commit
-`3d597d241e1480be136940bfa5b5ec39f19d73ee` (MIT OR Apache-2.0; see LICENSE-MIT, LICENSE-APACHE and NOTICE here). The manifest was
+`6dc4623c5cd93888bba2a22743e715eee46ae3df` (MIT OR Apache-2.0; see LICENSE-MIT, LICENSE-APACHE and NOTICE here). The manifest was
 made standalone (workspace-inherited fields written out; the screenshot tests and their
 dev-dependencies were left out). Four behavioural changes:
 
